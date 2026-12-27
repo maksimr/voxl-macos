@@ -1,173 +1,99 @@
 import ServiceManagement
 import SwiftUI
-import UniformTypeIdentifiers
 
 @main
 struct Voxl: App {
     @NSApplicationDelegateAdaptor(Host.self) private var host
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.scenePhase) private var phase
     @StateObject private var menu = MenuBar()
 
     var body: some Scene {
-        Window("Voxl", id: "voxl") {
-            Dashboard(host: host, menu: menu)
+        Settings {
+            VStack(spacing: 0) {
+                HStack(spacing: 20) {
+                    ForEach(SettingsTab.allCases, id: \.self) { tab in
+                        Button {
+                            menu.tab = tab
+                        } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: tab == .general ? "gearshape" : sharingSymbol)
+                                    .font(.title).frame(height: 24).accessibilityHidden(true)
+                                Text(tab.rawValue).font(.subheadline)
+                            }
+                            .foregroundStyle(menu.tab == tab ? Color.primary : Color.secondary)
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityAddTraits(menu.tab == tab ? .isSelected : [])
+                    }
+                }
+                .buttonStyle(.plain).padding(.vertical, 8)
+                Divider()
+                switch menu.tab {
+                case .general: LoginSettings()
+                case .sharing: Sharing(host: host).frame(height: 350)
+                }
+            }
+            .navigationTitle(menu.tab.rawValue)
+            .toolbarBackground(.hidden, for: .windowToolbar)
+            .frame(width: 520)
+            .onAppear { host.refreshNetworks() }
+            .onChange(of: phase) { _, value in if value == .active { host.refreshNetworks() } }
         }
-        .defaultSize(width: 800, height: 500)
-        .windowResizability(.contentMinSize)
-
         .onChange(of: host.running, initial: true) {
-            menu.update(host: host, openWindow: openWindow, openSettings: openSettings)
+            menu.update(host: host, openSettings: openSettings)
         }
-
-        Settings { LoginSettings(host: host) }
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Connection…") { menu.showConnections(adding: true) }
+                    .keyboardShortcut("n")
+            }
+        }
     }
 }
 
 // Use the property wrapper, since Command Line Tools don't ship the SwiftUI State macro.
-private typealias ViewState<Value> = SwiftUI.State<Value>
+typealias ViewState<Value> = SwiftUI.State<Value>
 
-enum Page: String {
-    case all = "All Connections"
-    case sharing = "Share This Mac"
-}
-
-private struct ComputerIcon: View {
-    var icon = "studio-display"
-
-    var body: some View {
-        let family = icon.prefix { $0 != "-" }
-        if let type = UTType("com.apple.\(icon)") ?? UTType("com.apple.\(family)") {
-            Image(nsImage: NSWorkspace.shared.icon(for: type))
-                .resizable().scaledToFit().accessibilityHidden(true)
-        } else {
-            Image(systemName: "desktopcomputer").resizable().scaledToFit().accessibilityHidden(true)
-        }
-    }
+enum SettingsTab: String, CaseIterable {
+    case general = "General"
+    case sharing = "Screen Sharing"
 }
 
 struct ComputerLabel: View {
     let address: String
-    let iconSize: CGFloat
     var connected = false
-    var menuDetail: String?
+    let detail: String
 
     var body: some View {
         let device = SavedLinks.device(for: address)
         HStack(spacing: 14) {
             Image(systemName: device?.icon ?? "globe")
-                .font(.system(size: iconSize / 2))
+                .font(.system(size: 18))
                 .foregroundStyle(connected ? Color.indigo : Color.primary)
-                .frame(width: iconSize, height: iconSize)
+                .frame(width: 36, height: 36)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(menuDetail == nil ? device?.name ?? address : address)
-                    .font(.headline).lineLimit(1).truncationMode(.middle)
-                if menuDetail != nil || device != nil {
-                    Text(menuDetail ?? address).lineLimit(1).truncationMode(.middle)
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
+                Text(address).font(.headline).lineLimit(1).truncationMode(.middle)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
             }
-            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             .help(address)
         }
     }
 }
 
-struct Dashboard: View {
-    @ObservedObject var host: Host
-    @ObservedObject var menu: MenuBar
-    @ViewState private var adding = false
+struct NewConnection: View {
+    let menu: MenuBar
+    @Binding var adding: Bool
     @ViewState private var link = ""
-    @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: $menu.page) {
-                Section("Connections") {
-                    Label(Page.all.rawValue, systemImage: "desktopcomputer").tag(Page.all)
-                }
-                Section("Sharing") {
-                    Label(Page.sharing.rawValue, systemImage: "rectangle.on.rectangle")
-                        .badge(host.fingerprint != nil ? Text("On") : nil)
-                        .tag(Page.sharing)
-                }
-            }
-            .safeAreaInset(edge: .bottom, alignment: .leading) {
-                SettingsLink { Label("Settings…", systemImage: "gearshape") }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).padding()
-            }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 205, max: 260)
-        } detail: {
-            Group {
-                if menu.page == .sharing {
-                    Sharing(host: host)
-                } else {
-                    connections
-                }
-            }
-            .frame(minWidth: 450, minHeight: 380)
-            .navigationTitle(menu.page.rawValue)
-            .toolbar {
-                Button("New Connection…", systemImage: "plus") { adding = true }
-                    .keyboardShortcut("n")
-                    .help("New Connection (⌘N)")
-            }
-        }
-        .sheet(isPresented: $adding, onDismiss: { link = "" }) { newConnection }
-        .onAppear {
-            host.refreshNetworks()
-            menu.reload()
-        }
-        .onChange(of: phase) { _, value in if value == .active { host.refreshNetworks() } }
-    }
-
-    private var connections: some View {
-        List(menu.savedNames, id: \.self) { name in
-            let address = SavedLinks.details(name).address
-            let connected = menu.viewers.contains { $0.connection.address == address && $0.status == .connected }
-            HStack(spacing: 14) {
-                ComputerLabel(address: address, iconSize: 56, connected: connected)
-                Spacer()
-                Button("Connect") { menu.reconnect(name) }
-                    .fixedSize()
-                    .accessibilityLabel("Connect to \(name)")
-                Menu {
-                    Button("Forget Connection…", role: .destructive) { forget(name) }
-                } label: {
-                    Label("More Options for \(name)", systemImage: "ellipsis.circle")
-                        .labelStyle(.iconOnly).font(.title3)
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            }
-            .padding(.horizontal, 10).padding(.vertical, 6)
-        }
-        .listStyle(.inset)
-        .overlay {
-            if menu.savedNames.isEmpty {
-                VStack(spacing: 10) {
-                    ZStack(alignment: .bottomTrailing) {
-                        ComputerIcon().frame(width: 152, height: 152).padding(.trailing, 52)
-                        ComputerIcon(icon: "macbookpro").frame(width: 112, height: 112).offset(y: 8)
-                    }
-                    Text("Connect to a Computer")
-                        .font(.title2.bold())
-                    Text("Enter the network address of a Mac running Voxl.")
-                        .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        .frame(maxWidth: 290)
-                    Button("New Connection…") { adding = true }
-                        .buttonStyle(.borderedProminent).controlSize(.large).padding(.top, 8)
-                }
-            }
-        }
-    }
-
-    private var newConnection: some View {
+        let connection = Connection(link)
         VStack(alignment: .leading, spacing: 12) {
             Text("New Connection").font(.title2.bold())
             TextField("IP address or hostname, e.g. mac-mini", text: $link)
                 .textFieldStyle(.roundedBorder).controlSize(.large).privacySensitive()
-            if !link.isEmpty && Connection(link) == nil {
+            if !link.isEmpty && connection == nil {
                 Text("Enter a host or HTTPS address. HTTP only works on localhost.").foregroundStyle(.red)
             } else {
                 Text("If the Mac requires a password, you’ll be asked to paste it after connecting.").foregroundStyle(.secondary)
@@ -175,29 +101,15 @@ struct Dashboard: View {
             HStack {
                 Spacer()
                 Button("Cancel") { adding = false }.keyboardShortcut(.cancelAction)
-                Button("Connect", action: connect)
-                    .keyboardShortcut(.defaultAction).disabled(Connection(link) == nil)
+                Button("Connect") {
+                    guard let connection else { return }
+                    adding = false
+                    menu.connect(connection)
+                }
+                .keyboardShortcut(.defaultAction).disabled(connection == nil)
             }
             .padding(.top, 8)
         }
-        .padding(24).frame(width: 420)
-    }
-
-    private func connect() {
-        let input = link.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let connection = Connection(input) else { return }
-        adding = false
-        menu.connect(connection)
-    }
-
-    private func forget(_ name: String) {
-        let prompt = NSAlert()
-        prompt.messageText = "Forget \(name)?"
-        prompt.informativeText = "This removes the saved address from this Mac’s Keychain."
-        prompt.addButton(withTitle: "Forget").hasDestructiveAction = true
-        prompt.addButton(withTitle: "Cancel")
-        guard prompt.runModal() == .alertFirstButtonReturn else { return }
-        menu.forget(name)
     }
 }
 
@@ -215,32 +127,13 @@ private struct Sharing: View {
 
     var body: some View {
         Form {
+            if !host.message.isEmpty {
+                Text(host.message).fixedSize(horizontal: false, vertical: true)
+            }
             Section {
-                HStack(spacing: 12) {
-                    if let computer = NSImage(named: NSImage.computerName) {
-                        Image(nsImage: computer).resizable().scaledToFit()
-                            .frame(width: 64, height: 64).accessibilityHidden(true)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Screen Sharing").font(.headline)
-                        HStack(spacing: 5) {
-                            Circle().fill(host.fingerprint != nil ? Color.green : .secondary).frame(width: 8, height: 8)
-                            Text(host.fingerprint != nil ? "On" : host.running ? "Starting…" : "Off")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    if host.running {
-                        Button("Stop Sharing", role: .destructive) { host.stop() }
-                    } else {
-                        Button("Start Sharing") { host.start() }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(host.address.isEmpty || (host.requiresPassword && !host.hasPassword))
-                    }
-                }
-                if !host.message.isEmpty {
-                    Text(host.message).fixedSize(horizontal: false, vertical: true)
-                }
+                Toggle("Start sharing when Voxl opens", isOn: $host.shareOnLaunch)
+                    .disabled(host.address.isEmpty)
+                    .help("Share this Mac whenever Voxl launches, including at login.")
             }
             Section {
                 Picker("Address", selection: $host.address) {
@@ -267,7 +160,7 @@ private struct Sharing: View {
                 .confirmationDialog("Share without a password?", isPresented: $confirmOpenAccess, titleVisibility: .visible) {
                     Button("Allow Without Password", role: .destructive) { host.requiresPassword = false }
                 } message: {
-                    Text(openAccessWarning + " This also applies when sharing starts at login.")
+                    Text(openAccessWarning + " This also applies when Voxl starts sharing automatically.")
                 }
                 if !host.requiresPassword {
                     Text(openAccessWarning).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -315,7 +208,6 @@ private struct Sharing: View {
 }
 
 private struct LoginSettings: View {
-    @ObservedObject var host: Host
     @ViewState private var loginStatus = SMAppService.mainApp.status
     @Environment(\.scenePhase) private var phase
 
@@ -325,13 +217,9 @@ private struct LoginSettings: View {
                 .help("Start Voxl in the menu bar when you sign in to macOS.")
             if loginStatus == .requiresApproval {
                 Button("Allow in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
-            } else {
-                Toggle("Start sharing at login", isOn: $host.shareAtLogin)
-                    .disabled(loginStatus != .enabled || host.address.isEmpty)
-                    .help("Automatically share this Mac using the selected address and remote control setting.")
             }
         }
-        .formStyle(.grouped).frame(width: 380, height: 130)
+        .formStyle(.grouped).frame(height: loginStatus == .requiresApproval ? 130 : 90)
         .onChange(of: phase, initial: true) { _, _ in loginStatus = SMAppService.mainApp.status }
     }
 
@@ -340,7 +228,6 @@ private struct LoginSettings: View {
         do {
             if !enabled {
                 try service.unregister()
-                host.shareAtLogin = false
             } else if service.status == .requiresApproval {
                 SMAppService.openSystemSettingsLoginItems()
             } else {

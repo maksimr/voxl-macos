@@ -1,22 +1,21 @@
 import SwiftUI
 
-private let sharingSymbol = "rectangle.inset.filled.and.person.filled"
+let sharingSymbol = "rectangle.inset.filled.and.person.filled"
 
 @MainActor
 final class MenuBar: NSObject, ObservableObject {
-    @Published var page: Page = .all
+    @Published var tab: SettingsTab = .general
+    @Published var adding = false
     @Published private(set) var savedNames: [String] = []
     @Published private(set) var viewers: [Viewer] = []
     private let links = SavedLinks()
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private weak var host: Host?
-    private var openWindow: OpenWindowAction?
     private var openSettings: OpenSettingsAction?
 
-    func update(host: Host, openWindow: OpenWindowAction, openSettings: OpenSettingsAction) {
+    func update(host: Host, openSettings: OpenSettingsAction) {
         self.host = host
-        self.openWindow = openWindow
         self.openSettings = openSettings
         guard let button = item.button else { return }
         let title = host.running ? "Voxl is sharing" : "Voxl"
@@ -44,14 +43,21 @@ final class MenuBar: NSObject, ObservableObject {
         } else if popover.isShown {
             popover.close()
         } else {
-            reload()
-            popover.behavior = .transient
-            let controller = NSHostingController(rootView: ConnectionsPanel(menu: self, host: host))
-            controller.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
-            popover.contentViewController = controller
-            popover.contentSize = controller.view.fittingSize
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            showConnections()
         }
+    }
+
+    func showConnections(adding: Bool = false) {
+        guard let button = item.button, let host else { return }
+        self.adding = adding
+        guard !popover.isShown else { return }
+        reload()
+        popover.behavior = .transient
+        let controller = NSHostingController(rootView: ConnectionsPanel(menu: self, host: host))
+        controller.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
+        popover.contentViewController = controller
+        popover.contentSize = controller.view.fittingSize
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
     private func activate() {
@@ -60,12 +66,10 @@ final class MenuBar: NSObject, ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func open() {
-        activate()
-        openWindow?(id: "voxl")
-    }
+    @objc private func settings() { showSettings(.general) }
 
-    @objc private func settings() {
+    func showSettings(_ tab: SettingsTab) {
+        self.tab = tab
         activate()
         openSettings?()
     }
@@ -78,6 +82,12 @@ final class MenuBar: NSObject, ObservableObject {
     }
 
     func forget(_ name: String) {
+        let prompt = NSAlert()
+        prompt.messageText = "Forget \(name)?"
+        prompt.informativeText = "This removes the saved address from this Mac’s Keychain."
+        prompt.addButton(withTitle: "Forget").hasDestructiveAction = true
+        prompt.addButton(withTitle: "Cancel")
+        guard prompt.runModal() == .alertFirstButtonReturn else { return }
         do {
             try links.forget(name)
             savedNames.removeAll { $0 == name }
@@ -96,6 +106,7 @@ final class MenuBar: NSObject, ObservableObject {
     }
 
     func connect(_ connection: Connection, save: Bool = true) {
+        if popover.isShown { activate() }
         if !save, let viewer = viewers.first(where: { $0.connection == connection }) {
             show(viewer)
             return
@@ -117,21 +128,31 @@ private struct ConnectionsPanel: View {
     @ObservedObject var host: Host
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            rows.fixedSize(horizontal: false, vertical: true)
-            ScrollView { rows }.frame(height: 400)
+        Group {
+            if menu.adding {
+                NewConnection(menu: menu, adding: $menu.adding).padding(16)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    rows.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { rows }.frame(height: 400)
+                }
+                .frame(maxHeight: 400)
+                .buttonStyle(.plain).padding(10)
+            }
         }
-        .frame(maxHeight: 400)
-        .tint(.indigo)
-        .buttonStyle(.plain).padding(10).frame(width: 336).fixedSize(horizontal: false, vertical: true)
+        .tint(.indigo).frame(width: 336).fixedSize(horizontal: false, vertical: true)
     }
 
     private var rows: some View {
         VStack(alignment: .leading, spacing: 6) {
             screenSharing
-            if !menu.viewers.isEmpty || !menu.savedNames.isEmpty {
-                heading("Connections")
+            HStack {
+                Text("Connections").font(.subheadline.bold()).foregroundStyle(.secondary)
+                Spacer()
+                Button("New Connection…", systemImage: "plus") { menu.adding = true }
+                    .labelStyle(.iconOnly).help("New Connection")
             }
+            .padding(.horizontal, 8).padding(.top, 4)
             ForEach(menu.viewers, id: \.self) { viewer in
                 OutgoingRow(viewer: viewer) { menu.show(viewer) }
             }
@@ -140,23 +161,17 @@ private struct ConnectionsPanel: View {
                 if !menu.viewers.contains(where: { $0.connection.address == address }) {
                     Toggle(isOn: Binding(get: { false }, set: { if $0 { menu.reconnect(name) } })) {
                         HStack {
-                            ComputerLabel(address: address, iconSize: 36, menuDetail: readOnly ? "View Only" : "Remote Control")
+                            ComputerLabel(address: address, detail: readOnly ? "View Only" : "Remote Control")
                             Spacer()
                         }.contentShape(Rectangle())
                     }
                     .toggleStyle(.switch).padding(8).help("Connect to \(address)")
+                    .contextMenu {
+                        Button("Forget Connection…", role: .destructive) { menu.forget(name) }
+                    }
                 }
             }
         }
-    }
-
-    private func heading(_ title: String) -> some View {
-        Text(title).font(.subheadline.bold()).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.top, 4)
-    }
-
-    private func openSharingSettings() {
-        menu.page = .sharing
-        menu.open()
     }
 
     private var screenSharing: some View {
@@ -170,13 +185,13 @@ private struct ConnectionsPanel: View {
                         }
                     }
                 }
-            Button(action: openSharingSettings) { gear }
+            Button { menu.showSettings(.sharing) } label: { gear }
                 .accessibilityLabel("Sharing Settings").help("Sharing Settings")
             Toggle("Screen Sharing", isOn: Binding(get: { host.running }, set: { enabled in
                 if enabled {
                     host.refreshNetworks()
                     host.start()
-                    if !host.running { openSharingSettings() }
+                    if !host.running { menu.showSettings(.sharing) }
                 } else {
                     host.stop()
                 }
@@ -196,8 +211,8 @@ private struct OutgoingRow: View {
         HStack {
             Button(action: show) {
                 HStack {
-                    ComputerLabel(address: viewer.connection.address, iconSize: 36,
-                                  connected: viewer.status == .connected, menuDetail: viewer.status.rawValue)
+                    ComputerLabel(address: viewer.connection.address, connected: viewer.status == .connected,
+                                  detail: viewer.status.rawValue)
                     Spacer()
                 }.contentShape(Rectangle())
             }.help("Show viewer")

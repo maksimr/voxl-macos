@@ -1,16 +1,15 @@
 import AppKit
 import Network
-import ServiceManagement
 import SystemConfiguration
 
 @MainActor
 final class Host: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var address = "" { didSet { if address != oldValue { accessChanged() } } }
     @Published var control = true { didSet { if control != oldValue { accessChanged() } } }
-    @Published var requiresPassword = true { didSet { saveLoginSettings() } }
+    @Published var requiresPassword = true { didSet { saveSharingSettings() } }
     @Published private(set) var hasPassword = false
-    @Published var highQualityRetina = true { didSet { saveLoginSettings() } }
-    @Published var shareAtLogin = false { didSet { saveLoginSettings() } }
+    @Published var highQualityRetina = true { didSet { saveSharingSettings() } }
+    @Published var shareOnLaunch = false { didSet { saveSharingSettings() } }
     @Published private(set) var networks: [String] = []
     @Published private(set) var running = false
     @Published private(set) var fingerprint: String?
@@ -21,15 +20,14 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
 
     override init() {
         let defaults = UserDefaults.standard
-        let login = defaults.dictionary(forKey: "loginSharing")
-        if let settings = login ?? defaults.dictionary(forKey: "lastSharing"),
+        if let settings = defaults.dictionary(forKey: "lastSharing") ?? defaults.dictionary(forKey: "loginSharing"),
            let ip = settings["address"] as? String, !ip.isEmpty,
            let allowControl = settings["control"] as? Bool {
             address = ip
             control = allowControl
             requiresPassword = settings["requiresPassword"] as? Bool ?? true
             highQualityRetina = settings["highQualityRetina"] as? Bool ?? true
-            shareAtLogin = login != nil
+            shareOnLaunch = settings["shareOnLaunch"] as? Bool ?? false
         }
         super.init()
         hasPassword = !address.isEmpty && password.isSet
@@ -48,33 +46,20 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         hasPassword = true
     }
 
-    private func saveLoginSettings() {
-        let settings: [String: Any] = ["address": address, "control": control,
+    private func saveSharingSettings() {
+        let settings: [String: Any] = ["address": address, "control": control, "shareOnLaunch": shareOnLaunch,
                                        "requiresPassword": requiresPassword, "highQualityRetina": highQualityRetina]
         UserDefaults.standard.set(settings, forKey: "lastSharing")
-        UserDefaults.standard.set(shareAtLogin ? settings : nil, forKey: "loginSharing")
+        UserDefaults.standard.removeObject(forKey: "loginSharing")
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard Self.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent) else { return }
-        NSApp.hide(nil)
-        NSApp.setActivationPolicy(.accessory)
-
-        guard shareAtLogin, SMAppService.mainApp.status == .enabled else { return }
+        guard shareOnLaunch else { return }
         refreshNetworks()
         start()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-
-    func applicationWillUnhide(_ notification: Notification) {
-        if NSApp.activationPolicy() == .accessory { NSApp.setActivationPolicy(.regular) }
-    }
-
-    static func isLoginLaunch(_ event: NSAppleEventDescriptor?) -> Bool {
-        event?.eventID == kAEOpenApplication &&
-            event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
-    }
 
     func refreshNetworks() {
         guard !running else { return }

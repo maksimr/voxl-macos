@@ -12,17 +12,17 @@ struct LoginTests {
             defaults.removeObject(forKey: "loginSharing")
             defaults.removeObject(forKey: "lastSharing")
         }
-        let launch = NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass),
-            eventID: AEEventID(kAEOpenApplication), targetDescriptor: nil,
-            returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+        let launch = Notification(name: NSApplication.didFinishLaunchingNotification)
+        assert(!Host().shareOnLaunch)
         assert(Host().highQualityRetina)
         assert(Host.magicDNSNames(for: "127.0.0.1").isEmpty)
         assert(Host.allowedNames("mac-mini.tailnet.ts.net.") == ["mac-mini", "mac-mini.tailnet.ts.net"])
         for invalid in ["100.64.0.2", ".ts.net", "*.ts.net", "mac-mini,*.ts.net", "mac-mini..ts.net"] {
             assert(Host.allowedNames(invalid).isEmpty)
         }
-        defaults.set(["address": "127.0.0.1", "control": true], forKey: "lastSharing")
+        defaults.set(["address": "127.0.0.1", "control": true], forKey: "loginSharing")
         let host = Host()
+        assert(host.address == "127.0.0.1" && !host.shareOnLaunch)
         host.updateClient("voxl-client 1 100.64.0.1")
         host.updateClient("voxl-client 2 100.64.0.1")
         host.updateClient("voxl-client 3 invalid")
@@ -34,16 +34,13 @@ struct LoginTests {
         assert(host.qualityArguments == ["--max-capture-pixels=8294400", "--min-kbps=24000", "--max-kbps=80000",
                                          "--crf=16", "--paintover-crf=10", "--framerate=60", "--virtual-retina=true"])
         host.highQualityRetina = false
-        host.shareAtLogin = true
+        host.shareOnLaunch = true
         host.control = false
         host.requiresPassword = false
-        assert(!Host.isLoginLaunch(nil))
-        assert(!Host.isLoginLaunch(launch))
-        launch.setParam(NSAppleEventDescriptor(enumCode: OSType(keyAELaunchedAsLogInItem)),
-                        forKeyword: AEKeyword(keyAEPropData))
+        assert(defaults.object(forKey: "loginSharing") == nil)
         let restored = Host()
         restored.refreshNetworks()
-        assert(Host.isLoginLaunch(launch) && restored.shareAtLogin)
+        assert(restored.shareOnLaunch)
         assert(restored.address == "127.0.0.1" && !restored.control)
         assert(restored.qualityArguments.isEmpty && !restored.requiresPassword)
         let open = Process()
@@ -68,15 +65,14 @@ struct LoginTests {
         restored.control = false
         assert(restored.hasPassword)
         restored.address = "unavailable"
-        restored.refreshNetworks()
-        assert(restored.address == "unavailable")
-        restored.start()
-        assert(!restored.running && !restored.message.isEmpty)
+        let automatic = Host()
+        automatic.applicationDidFinishLaunching(launch)
+        assert(automatic.address == "unavailable" && !automatic.running && !automatic.message.isEmpty)
         restored.highQualityRetina = true
-        restored.shareAtLogin = false
+        restored.shareOnLaunch = false
         let manual = Host()
-        manual.refreshNetworks()
-        assert(Host.isLoginLaunch(launch) && !manual.shareAtLogin)
+        manual.applicationDidFinishLaunching(launch)
+        assert(!manual.shareOnLaunch && !manual.running && manual.message.isEmpty)
         assert(manual.address == restored.address && !manual.control && manual.highQualityRetina)
     }
 }
