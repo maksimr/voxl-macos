@@ -1,0 +1,40 @@
+import CryptoKit
+import Foundation
+
+struct Connection {
+    let url: URL
+    let pin: String?
+
+    init?(_ input: String) {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let address = text.contains("://") ? text : "https://" + text
+        guard var parts = URLComponents(string: address),
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
+              parts.scheme == "https" || (parts.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host)),
+              (1...65535).contains(parts.port ?? 443) else { return nil }
+        if !text.contains("://"), parts.port == nil { parts.port = 6901 }
+        if let fragment = parts.fragment, fragment.hasPrefix("sha256=") {
+            let hash = String(fragment.dropFirst(7))
+            guard parts.scheme == "https", hash.count == 64, hash.allSatisfy(\.isHexDigit) else { return nil }
+            pin = hash.lowercased()
+            parts.fragment = nil
+        } else {
+            pin = nil
+        }
+        guard let url = parts.url else { return nil }
+        self.url = url
+    }
+
+    static func fingerprint(_ der: Data) -> String {
+        SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func fingerprint(pem: URL) throws -> String {
+        let contents = try String(contentsOf: pem, encoding: .utf8)
+        guard let start = contents.range(of: "-----BEGIN CERTIFICATE-----"),
+              let end = contents.range(of: "-----END CERTIFICATE-----"), start.upperBound < end.lowerBound,
+              let der = Data(base64Encoded: String(contents[start.upperBound..<end.lowerBound]), options: .ignoreUnknownCharacters),
+              !der.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        return fingerprint(der)
+    }
+}

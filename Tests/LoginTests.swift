@@ -1,0 +1,70 @@
+import AppKit
+
+@main
+struct LoginTests {
+    @MainActor static func main() throws {
+        // Run as a standalone test executable, never inside Voxl's preferences domain.
+        precondition(Bundle.main.bundleIdentifier == nil)
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: "loginSharing")
+        defaults.removeObject(forKey: "lastSharing")
+        defer {
+            defaults.removeObject(forKey: "loginSharing")
+            defaults.removeObject(forKey: "lastSharing")
+        }
+        let launch = NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass),
+            eventID: AEEventID(kAEOpenApplication), targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+        assert(Host().highQualityRetina)
+        defaults.set(["address": "127.0.0.1", "control": true], forKey: "lastSharing")
+        let host = Host()
+        assert(host.requiresPassword)
+        assert(host.qualityArguments == ["--max-capture-pixels=8294400", "--min-kbps=24000", "--max-kbps=80000",
+                                         "--crf=16", "--paintover-crf=10", "--framerate=60", "--virtual-retina=true"])
+        host.highQualityRetina = false
+        host.shareAtLogin = true
+        host.control = false
+        host.requiresPassword = false
+        assert(!Host.isLoginLaunch(nil))
+        assert(!Host.isLoginLaunch(launch))
+        launch.setParam(NSAppleEventDescriptor(enumCode: OSType(keyAELaunchedAsLogInItem)),
+                        forKeyword: AEKeyword(keyAEPropData))
+        let restored = Host()
+        restored.refreshNetworks()
+        assert(Host.isLoginLaunch(launch) && restored.shareAtLogin)
+        assert(restored.address == "127.0.0.1" && !restored.control)
+        assert(restored.qualityArguments.isEmpty && !restored.requiresPassword)
+        let open = Process()
+        open.arguments = []
+        open.environment = [:]
+        try restored.configureLogin(open)
+        assert(open.arguments == ["--enable-basic-auth=false"] && open.environment?.isEmpty == true)
+        restored.address = UUID().uuidString
+        assert(restored.requiresPassword && !restored.hasPassword)
+        let protected = Process()
+        protected.arguments = []
+        protected.environment = [:]
+        assert((try? restored.configureLogin(protected)) == nil && protected.arguments == [])
+        let password = HostPassword(address: restored.address, control: false)
+        defer { try? password.revoke() }
+        try restored.setPassword("test password")
+        try restored.configureLogin(protected)
+        assert(protected.arguments == [] && protected.environment?["VOXL_PASSWORD"] == "test password")
+        restored.requiresPassword = false
+        restored.control = true
+        assert(restored.requiresPassword && !restored.hasPassword)
+        restored.control = false
+        assert(restored.hasPassword)
+        restored.address = "unavailable"
+        restored.refreshNetworks()
+        assert(restored.address == "unavailable")
+        restored.start()
+        assert(!restored.running && !restored.message.isEmpty)
+        restored.highQualityRetina = true
+        restored.shareAtLogin = false
+        let manual = Host()
+        manual.refreshNetworks()
+        assert(Host.isLoginLaunch(launch) && !manual.shareAtLogin)
+        assert(manual.address == restored.address && !manual.control && manual.highQualityRetina)
+    }
+}

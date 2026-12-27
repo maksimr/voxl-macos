@@ -1,0 +1,57 @@
+diff --git a/src/video.rs b/src/video.rs
+index eb2ae98..7639852 100644
+--- a/src/video.rs
++++ b/src/video.rs
+@@ -214,6 +214,7 @@ fn build(cfg: &VideoConfig, hub: &Arc<Hub>) -> Result<Pipeline, String> {
+             h: sh as usize,
+             enc: Encoder::new(&ecfg)?,
+             cfg: ecfg,
++            allow_bursts: f64::from(cfg.min_kbps) > START_KBPS,
+             max_threads,
+             applied_kbps: 0,
+             applied_crf: -1.0,
+@@ -307,7 +308,7 @@ impl RateCtl {
+     fn new(max: f64, min: f64) -> Self {
+         let past = Instant::now() - Duration::from_secs(10);
+         RateCtl {
+-            target: START_KBPS.min(max),
++            target: START_KBPS.max(min).min(max),
+             max,
+             min,
+             last_eval: past,
+@@ -825,6 +826,7 @@ struct Stripe {
+     h: usize,
+     enc: Encoder,
+     cfg: EncoderConfig,
++    allow_bursts: bool,
+     /// Sliced threads to fan out to under sustained heavy motion (1 = never).
+     max_threads: u32,
+     applied_kbps: u32,
+@@ -1070,7 +1072,13 @@ fn stripe_worker(
+             let moved = s.applied_kbps == 0
+                 || (job.cap as f64 - s.applied_kbps as f64).abs() > s.applied_kbps as f64 * 0.04;
+             if crf != s.applied_crf || moved {
+-                s.enc.set_rate(crf, job.cap);
++                if s.allow_bursts {
++                    // A fast scroll can expose several frames' worth of new text at once.
++                    let buffer = job.cap.saturating_mul(3).div_ceil(s.cfg.fps.max(1));
++                    s.enc.set_rate_buf(crf, job.cap, buffer);
++                } else {
++                    s.enc.set_rate(crf, job.cap);
++                }
+                 s.applied_crf = crf;
+                 s.applied_kbps = job.cap;
+             }
+@@ -1407,6 +1415,12 @@ fn marker_age(ms: i64) -> i64 {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn initial_rate_respects_floor() {
++        assert_eq!(RateCtl::new(80_000., 24_000.).target, 24_000.);
++        assert_eq!(RateCtl::new(30_000., 2_000.).target, 8_000.);
++    }
++
+     const W: usize = 1280;
+     const H: usize = 768;
+ 

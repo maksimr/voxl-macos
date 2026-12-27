@@ -1,0 +1,80 @@
+import AppKit
+import Carbon.HIToolbox
+
+@main
+struct KeyboardTests {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let originalOptions = app.presentationOptions
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 100),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let web = DesktopView(frame: window.contentLayoutRect)
+        var connections: [Bool] = []
+        web.onConnected = { connections.append($0) }
+        window.contentView = web
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(web)
+        web.loadHTMLString("""
+            <div id="status">Connecting</div><div id="tools"></div><textarea id="kbd"></textarea>
+            <script>
+                const input = document.getElementById('kbd');
+                input.focus();
+                let spotlight = 0;
+                input.addEventListener('keydown', e => {
+                    if (e.metaKey && e.code === 'Space') spotlight++;
+                    e.preventDefault();
+                });
+            </script>
+            """, baseURL: nil)
+
+        Task { @MainActor in
+            @MainActor func expectCapture(_ expected: Bool) async {
+                for _ in 0..<50 where web.capturing != expected {
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+                precondition(web.capturing == expected, "Expected keyboard capture: \(expected)")
+                assert(app.presentationOptions == originalOptions, "Keyboard capture must not restrict local app switching")
+            }
+            @MainActor func key(_ code: Int, _ char: String, _ flags: NSEvent.ModifierFlags) {
+                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, characters: char, charactersIgnoringModifiers: char,
+                    isARepeat: false, keyCode: UInt16(code))!
+                app.sendEvent(event)
+            }
+            do {
+                while web.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+                assert(!web.capturing && connections.isEmpty)
+                _ = try await web.evaluateJavaScript("document.getElementById('status').style.display = 'none'")
+                await expectCapture(true)
+                assert(connections == [false])
+                key(kVK_Space, " ", .command)
+                let received = try await web.evaluateJavaScript("spotlight") as? Int
+                assert(received == 1)
+                key(kVK_Escape, "\u{1b}", [.control, .option])
+                await expectCapture(false)
+                for _ in 0..<50 {
+                    if try await web.evaluateJavaScript("document.hasFocus()") as? Bool == false { break }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                window.makeFirstResponder(web)
+                await expectCapture(true)
+                _ = try await web.evaluateJavaScript("document.getElementById('tools').className = 'read-only'")
+                await expectCapture(false)
+                _ = try await web.evaluateJavaScript("document.getElementById('tools').className = ''")
+                await expectCapture(true)
+                _ = try await web.evaluateJavaScript("document.getElementById('status').style.display = ''")
+                await expectCapture(false)
+                assert(connections == [false])
+                web.onConnected = { connections.append($0) }
+                _ = try await web.evaluateJavaScript("document.getElementById('tools').className = 'read-only'; document.getElementById('status').style.display = 'none'")
+                for _ in 0..<50 where connections.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+                assert(connections == [false, true] && !web.capturing)
+                print("PASS: session readiness, remote Command-Space, local release, refocus, view-only and disconnect")
+                exit(0)
+            } catch { fatalError(error.localizedDescription) }
+        }
+        app.run()
+    }
+}

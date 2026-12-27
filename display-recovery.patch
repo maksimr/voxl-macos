@@ -1,0 +1,156 @@
+diff --git a/src/mac/capture.rs b/src/mac/capture.rs
+index bf15f92..04e2d1e 100644
+--- a/src/mac/capture.rs
++++ b/src/mac/capture.rs
+@@ -98,7 +98,7 @@ unsafe fn dict_i64(dict: CFDictionaryRef, key: *const c_void) -> Option<i64> {
+ 
+ impl Capturer {
+     pub fn new(_display: Option<&str>) -> Result<Self, String> {
+-        let display = super::display();
++        let display = super::capture_display()?;
+         let (width, height) = super::capture_size(display);
+         let geometry = Geometry {
+             display,
+diff --git a/src/mac/ffi.rs b/src/mac/ffi.rs
+index 48f6b68..689a955 100644
+--- a/src/mac/ffi.rs
++++ b/src/mac/ffi.rs
+@@ -82,6 +82,8 @@ extern "C" {
+     pub fn CGMainDisplayID() -> u32;
+     pub fn CGGetActiveDisplayList(max: u32, ids: *mut u32, count: *mut u32) -> i32;
+     pub fn CGDisplayIsMain(id: u32) -> u32;
++    pub fn CGDisplayVendorNumber(id: u32) -> u32;
++    pub fn CGDisplayModelNumber(id: u32) -> u32;
+     pub fn CGDisplayBounds(id: u32) -> CGRect;
+     pub fn CGDisplayPixelsWide(id: u32) -> usize;
+     pub fn CGDisplayPixelsHigh(id: u32) -> usize;
+diff --git a/src/mac/mod.rs b/src/mac/mod.rs
+index 3a186ee..543c1fe 100644
+--- a/src/mac/mod.rs
++++ b/src/mac/mod.rs
+@@ -15,6 +15,7 @@ pub mod desktop;
+ pub mod ffi;
+ pub mod input;
+ pub mod mic;
++mod retina;
+ pub mod screen;
+ pub mod stream;
+ 
+@@ -45,6 +46,9 @@ pub static GEOMETRY: Mutex<Option<Geometry>> = Mutex::new(None);
+ 
+ struct Settings {
+     display: u32,
++    follow_main: bool,
++    virtual_retina: bool,
++    retina: Option<retina::Display>,
+     /// Fixed pixels per point (--capture-scale), or None for automatic.
+     scale: Option<f64>,
+     explicit_scale: bool,
+@@ -56,6 +60,9 @@ struct Settings {
+ 
+ static SETTINGS: Mutex<Settings> = Mutex::new(Settings {
+     display: 0,
++    follow_main: false,
++    virtual_retina: false,
++    retina: None,
+     scale: None,
+     explicit_scale: false,
+     resize_scale: None,
+@@ -72,6 +79,8 @@ pub fn init(a: &HashMap<String, String>) {
+     {
+         let mut s = SETTINGS.lock();
+         s.display = display;
++        s.follow_main = !a.contains_key("display") && sole_virtual(display, &active_displays());
++        s.virtual_retina = crate::truthy(a.get("virtual-retina"), false);
+         s.show_cursor = show_cursor;
+         s.scale = a
+             .get("capture-scale")
+@@ -239,13 +248,62 @@ pub fn request_display(hub: &crate::hub::Hub, id: u32, client: u64) -> Result<bo
+     Ok(true)
+ }
+ 
++// Only follow virtual displays, never a physical monitor.
++fn sole_virtual(id: u32, displays: &[u32]) -> bool {
++    if displays != [id] {
++        return false;
++    }
++    retina::headless(id) || retina::is_voxl(id) || unsafe {
++        CGDisplayVendorNumber(id) == u32::from_be_bytes(*b"aapl") && CGDisplayModelNumber(id) == 0x1234
++    }
++}
++
++// Apple Screen Sharing replaces the sole virtual display when a session ends.
++fn capture_display() -> Result<u32, String> {
++    let (old, follow, use_retina) = {
++        let s = SETTINGS.lock();
++        (s.display, s.follow_main, s.virtual_retina)
++    };
++    if !follow {
++        return Ok(old);
++    }
++    let mut id = old;
++    if !active_displays().contains(&old) {
++        SETTINGS.lock().retina = None;
++        id = awake_display(None);
++    }
++    if use_retina && retina::headless(id) && active_displays() == [id] {
++        if let Some(screen) = retina::create() {
++            id = screen.id;
++            SETTINGS.lock().retina = Some(screen);
++        } else {
++            log::warn!("virtual Retina display unavailable; using the macOS display");
++            id = awake_display(None);
++        }
++    }
++    if id != old {
++        set_display(id, true)?;
++        log::info!("main display replaced: {old} -> {id}");
++    }
++    Ok(id)
++}
++
+ pub fn select_display(id: u32) -> Result<(), String> {
+-    if !active_displays().contains(&id) {
++    set_display(id, false)
++}
++
++fn set_display(id: u32, follow_main: bool) -> Result<(), String> {
++    let displays = active_displays();
++    if !displays.contains(&id) {
+         return Err("display is no longer connected".into());
+     }
++    if follow_main && !sole_virtual(id, &displays) {
++        return Err("no unambiguous virtual display replacement".into());
++    }
+     let bounds = unsafe { CGDisplayBounds(id) };
+     let mut s = SETTINGS.lock();
+     s.display = id;
++    s.follow_main = follow_main;
+     if !s.explicit_scale {
+         s.scale = Some(auto_scale(
+             bounds.size.width,
+@@ -347,6 +405,24 @@ fn prompt_accessibility() {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    #[ignore = "requires one macOS virtual display and exclusive use of the capture settings"]
++    fn replaced_main_display() {
++        let ids = active_displays();
++        let main = ids[0];
++        assert!(sole_virtual(main, &ids));
++        assert!(!sole_virtual(main, &[main, 123]));
++        let missing = u32::MAX;
++        assert!(!ids.contains(&missing));
++        SETTINGS.lock().display = missing;
++        SETTINGS.lock().follow_main = false;
++        assert_eq!(capture_display().unwrap(), missing);
++        SETTINGS.lock().follow_main = true;
++        assert_eq!(capture_display().unwrap(), main);
++        assert_eq!(display(), main);
++        assert_eq!(capture_display().unwrap(), main);
++    }
++
+     #[test]
+     fn show_cursor_default_and_flags() {
+         let mut a = HashMap::new();

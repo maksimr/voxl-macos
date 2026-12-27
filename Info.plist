@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>Voxl</string>
+    <key>CFBundleIdentifier</key><string>local.voxl.desktop</string>
+    <key>CFBundleName</key><string>Voxl</string>
+    <key>CFBundleIconFile</key><string>Voxl.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSLocalNetworkUsageDescription</key><string>Voxl connects to other computers and shares this Mac on the network you select.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>Voxl captures your screen and system audio when you start sharing.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Voxl sends your microphone to the remote computer when you enable it in the viewer.</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key><true/>
+        <key>NSExceptionDomains</key>
+        <dict>
+            <!-- Allow WebKit to use the viewer's certificate pin for Tailscale IPs. -->
+            <key>100.64.0.0/10</key>
+            <dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
+        </dict>
+    </dict>
+</dict>
+</plist>
