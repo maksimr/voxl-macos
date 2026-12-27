@@ -80,28 +80,33 @@ final class DesktopView: WKWebView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard capturing, event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
-        keyDown(with: event)
-        return true
+        guard let event = routedKey(event) else { return true }
+        // WebKit returns unhandled shortcuts like Paste to AppKit. Calling keyDown here would route them back to us.
+        return super.performKeyEquivalent(with: event)
     }
 
     override func keyDown(with event: NSEvent) {
-        if capturing && event.keyCode == kVK_Escape && event.modifierFlags.contains([.control, .option]) {
+        guard let event = routedKey(event) else { return }
+        super.keyDown(with: event)
+    }
+
+    private func routedKey(_ event: NSEvent) -> NSEvent? {
+        guard capturing, event.type == .keyDown else { return event }
+        if event.keyCode == kVK_Escape && event.modifierFlags.contains([.control, .option]) {
             setCapture(false)
             window?.makeFirstResponder(nil)
-            return
+            return nil
         }
         // The host infers Shift from the character. AppKit's shortcut text can be lowercase even with Shift held.
-        if capturing, !event.modifierFlags.isDisjoint(with: [.command, .control]),
+        if !event.modifierFlags.isDisjoint(with: [.command, .control]),
            let key = event.charactersIgnoringModifiers, !key.isEmpty, key != event.characters,
            let shortcut = NSEvent.keyEvent(with: .keyDown, location: event.locationInWindow,
                modifierFlags: event.modifierFlags, timestamp: event.timestamp, windowNumber: event.windowNumber,
                context: nil, characters: key, charactersIgnoringModifiers: key,
                isARepeat: event.isARepeat, keyCode: event.keyCode) {
-            super.keyDown(with: shortcut)
-            return
+            return shortcut
         }
-        super.keyDown(with: event)
+        return event
     }
 
     // The WindowServer mode is scoped to this app's connection, not the user's shortcut settings.

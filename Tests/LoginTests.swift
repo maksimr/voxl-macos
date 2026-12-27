@@ -23,6 +23,7 @@ struct LoginTests {
         defaults.set(["address": "127.0.0.1", "control": true], forKey: "loginSharing")
         let host = Host()
         assert(host.address == "127.0.0.1" && !host.shareOnLaunch)
+        assert(host.clipboardArgument == "--enable-clipboard=in")
         host.updateClient("voxl-client 1 100.64.0.1")
         host.updateClient("voxl-client 2 100.64.0.1")
         host.updateClient("voxl-client 3 invalid")
@@ -40,6 +41,7 @@ struct LoginTests {
         restored.refreshNetworks()
         assert(restored.shareOnLaunch)
         assert(restored.address == "127.0.0.1" && !restored.control)
+        assert(restored.clipboardArgument == "--enable-clipboard=false")
         assert(restored.qualityArguments.isEmpty && restored.link == nil)
         restored.address = UUID().uuidString
         let view = HostToken(address: restored.address, control: false)

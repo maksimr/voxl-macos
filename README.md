@@ -22,7 +22,7 @@ Closing Settings leaves sessions running. Turn off **Screen Sharing** to disconn
 2. Turn off **Allow remote control** for view-only sessions. Turn on **Screen Sharing** in the Voxl menu. Allow Screen & System Audio Recording, and Accessibility for remote control, in System Settings → Privacy & Security. Reopen Voxl if macOS asks. Allow local network access and incoming connections if prompted.
 3. Right-click **Screen Sharing** and choose **Copy Link**, or choose **Copy** in sharing settings. Send the same link privately to each viewer. If both machines use Tailscale MagicDNS, you can copy the hostname link in settings instead.
 
-Anyone with the link who can reach this Mac can see the screen, hear system audio and, if enabled, control the Mac while sharing is on. Keep the link out of public posts, browser history on shared devices and request logs. Clipboard sync and file transfers are disabled on this host.
+Anyone with the link who can reach this Mac can see the screen, hear system audio and, if enabled, control the Mac while sharing is on. Keep the link out of public posts, browser history on shared devices and request logs. Viewers with control can paste text and images into this Mac, replacing its clipboard contents. Voxl does not send this Mac’s clipboard to viewers. File transfers are disabled.
 
 Voxl keeps a random token in Keychain for each address and access mode. Links survive restarts. A view-only link never grants control. Switching back to a previous address and mode reactivates its link. To invalidate it for everyone, stop sharing, select that address and mode, then choose **Revoke Link…**. Start sharing again to copy a new link. This also replaces the MagicDNS link.
 

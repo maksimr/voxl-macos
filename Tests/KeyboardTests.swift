@@ -6,6 +6,11 @@ struct KeyboardTests {
     @MainActor static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        let menu = NSMenu()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+        app.mainMenu = menu
         let originalOptions = app.presentationOptions
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 100),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -25,7 +30,16 @@ struct KeyboardTests {
                 input.focus();
                 let spotlight = 0;
                 const shortcuts = [];
+                const pasteEvents = [];
+                window.addEventListener('paste', e => {
+                    e.preventDefault();
+                    pasteEvents.push('paste');
+                });
                 input.addEventListener('keydown', e => {
+                    if (e.metaKey && e.code === 'KeyV') {
+                        pasteEvents.push('keydown');
+                        return;
+                    }
                     if (e.metaKey && e.code === 'Space') spotlight++;
                     if (['Meta', 'Shift', 'Control'].includes(e.key)) shortcuts.push(e.key);
                     if (e.code === 'KeyS' && e.shiftKey && (e.metaKey || e.ctrlKey)) shortcuts.push(e.key);
@@ -66,6 +80,13 @@ struct KeyboardTests {
                 let received = try await web.evaluateJavaScript("spotlight") as? Int
                 assert(received == 1)
                 key(kVK_Command, "", .command, type: .flagsChanged)
+                key(kVK_ANSI_V, "v", .command)
+                for _ in 0..<50 {
+                    if try await web.evaluateJavaScript("pasteEvents.length") as? Int == 2 { break }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                let pasteEvents = try await web.evaluateJavaScript("pasteEvents") as? [String]
+                assert(pasteEvents == ["keydown", "paste"] && web.capturing)
                 key(kVK_Shift, "", [.command, .shift], type: .flagsChanged)
                 key(kVK_ANSI_S, "s", [.command, .shift], ignoringModifiers: "S")
                 key(kVK_Command, "", .shift, type: .flagsChanged)
@@ -102,7 +123,7 @@ struct KeyboardTests {
                 _ = try await web.evaluateJavaScript("document.getElementById('status').dataset.ended = 'true'")
                 for _ in 0..<50 where !ended { try await Task.sleep(for: .milliseconds(20)) }
                 assert(ended)
-                print("PASS: session readiness, remote Command-Space and shifted shortcuts, local release, refocus, view-only and disconnect")
+                print("PASS: session readiness, remote Command-Space, paste and shifted shortcuts, local release, refocus, view-only and disconnect")
                 exit(0)
             } catch { fatalError(error.localizedDescription) }
         }
