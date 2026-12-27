@@ -14,6 +14,10 @@ final class DesktopView: WKWebView {
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, let view = message.webView as? DesktopView,
                   let state = message.body as? [String: Bool] else { return }
+            if state["toggleFullScreen"] == true {
+                view.window?.toggleFullScreen(nil)
+                return
+            }
             view.setCapture(state["capture"] == true)
             view.onStatus?(state["connected"] == true, state["readOnly"] == true, state["ended"] == true)
             if state["connected"] == true, let readOnly = state["readOnly"], let notify = view.onConnected {
@@ -34,6 +38,11 @@ final class DesktopView: WKWebView {
                 const status = document.getElementById('status');
                 const tools = document.getElementById('tools');
                 if (!status || !tools) return;
+                // WebKit's element fullscreen moves the desktop out of the viewer window.
+                document.getElementById('fs-btn')?.addEventListener('click', event => {
+                    event.stopImmediatePropagation();
+                    if (event.isTrusted) window.webkit.messageHandlers.desktopFocus.postMessage({toggleFullScreen: true});
+                }, true);
                 function update() {
                     const desktop = document.activeElement?.matches('#kbd, #surface');
                     const connected = status.style.display === 'none';
@@ -51,6 +60,11 @@ final class DesktopView: WKWebView {
             })();
             """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         self.init(frame: frame, configuration: config)
+    }
+
+    func setFullScreenIndicator(_ enabled: Bool) {
+        evaluateJavaScript("document.getElementById('fs-btn')?.classList.toggle('on', \(enabled))",
+                           in: nil, in: .defaultClient, completionHandler: nil)
     }
 
     func setCapture(_ requested: Bool) {

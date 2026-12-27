@@ -46,6 +46,7 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
         web.navigationDelegate = self
         window.isReleasedWhenClosed = false
         window.delegate = self
+        window.collectionBehavior = .fullScreenPrimary
         window.title = "Voxl · \(connection.url.host ?? "Viewer")"
         window.contentView = web
         window.center()
@@ -57,6 +58,14 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     func show() { window.makeKeyAndOrderFront(nil) }
     func toggleFullScreen() { window.toggleFullScreen(nil) }
     func close() { window.close() }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        web?.setFullScreenIndicator(true)
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        web?.setFullScreenIndicator(false)
+    }
 
     func windowDidResignKey(_ notification: Notification) {
         web?.setCapture(false)

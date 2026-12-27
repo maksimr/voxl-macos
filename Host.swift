@@ -16,6 +16,7 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var magicDNSName: String?
     @Published private(set) var message = ""
     @Published private(set) var clients: [UInt64: String] = [:]
+    var openSettings: (() -> Void)?
     private var server: Process?
 
     override init() {
@@ -57,6 +58,11 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         guard shareOnLaunch else { return }
         refreshNetworks()
         start()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSettings?()
+        return false
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

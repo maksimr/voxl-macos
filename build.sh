@@ -40,6 +40,4 @@ if otool -L "$host" | tail -n +2 | grep -vE '^[[:space:]]+/(System/|usr/lib/)'; 
     echo "Expected a standalone host. Check the static libraries for x264 and Opus." >&2
     exit 1
 fi
-codesign -f -s - "$host"
-codesign -f -s - Voxl.app
-codesign --verify --deep --strict Voxl.app
+./sign.sh

@@ -71,7 +71,14 @@ struct LoginTests {
         restored.highQualityRetina = true
         restored.shareOnLaunch = false
         let manual = Host()
+        var settingsRequests = 0
+        manual.openSettings = { settingsRequests += 1 }
         manual.applicationDidFinishLaunching(launch)
+        assert(settingsRequests == 0)
+        assert(!manual.applicationShouldHandleReopen(.shared, hasVisibleWindows: false))
+        assert(settingsRequests == 1)
+        assert(!manual.applicationShouldHandleReopen(.shared, hasVisibleWindows: true))
+        assert(settingsRequests == 2)
         assert(!manual.shareOnLaunch && !manual.running && manual.message.isEmpty)
         assert(manual.address == restored.address && !manual.control && manual.highQualityRetina)
     }

@@ -41,7 +41,8 @@ struct Voxl: App {
             .onChange(of: phase) { _, value in if value == .active { host.refreshNetworks() } }
         }
         .onChange(of: host.running, initial: true) {
-            menu.update(host: host, openSettings: openSettings)
+            host.openSettings = { [openSettings] in openSettings() }
+            menu.update(host: host)
         }
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -58,28 +59,6 @@ typealias ViewState<Value> = SwiftUI.State<Value>
 enum SettingsTab: String, CaseIterable {
     case general = "General"
     case sharing = "Screen Sharing"
-}
-
-struct ComputerLabel: View {
-    let address: String
-    var connected = false
-    let detail: String
-
-    var body: some View {
-        let device = SavedLinks.device(for: address)
-        HStack(spacing: 14) {
-            Image(systemName: device?.icon ?? "globe")
-                .font(.system(size: 18))
-                .foregroundStyle(connected ? Color.indigo : Color.primary)
-                .frame(width: 36, height: 36)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(address).font(.headline).lineLimit(1).truncationMode(.middle)
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
-            }
-            .help(address)
-        }
-    }
 }
 
 struct NewConnection: View {
@@ -127,8 +106,15 @@ private struct Sharing: View {
 
     var body: some View {
         Form {
-            if !host.message.isEmpty {
-                Text(host.message).fixedSize(horizontal: false, vertical: true)
+            if host.running && host.fingerprint == nil {
+                Text(host.message)
+            } else if !host.message.isEmpty {
+                Label {
+                    Text(host.message).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                .listRowBackground(Color.orange.opacity(0.15))
             }
             Section {
                 Toggle("Start sharing when Voxl opens", isOn: $host.shareOnLaunch)

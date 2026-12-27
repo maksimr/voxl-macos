@@ -12,15 +12,36 @@ final class MenuBar: NSObject, ObservableObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private weak var host: Host?
-    private var openSettings: OpenSettingsAction?
 
-    func update(host: Host, openSettings: OpenSettingsAction) {
+    func update(host: Host) {
         self.host = host
-        self.openSettings = openSettings
         guard let button = item.button else { return }
-        let title = host.running ? "Voxl is sharing" : "Voxl"
-        let icon = NSImage(systemSymbolName: sharingSymbol, accessibilityDescription: title)
-        button.image = icon?.withSymbolConfiguration(host.running ? .init(hierarchicalColor: .systemIndigo) : .preferringHierarchical())
+        let sharing = host.running
+        let title = sharing ? "Voxl is sharing" : "Voxl"
+        let icon = NSImage(size: NSSize(width: 21, height: 21), flipped: false) { _ in
+            NSColor.labelColor.withAlphaComponent(1).setFill()
+            NSBezierPath(roundedRect: NSRect(x: 3, y: 13, width: 15, height: 5), xRadius: 1, yRadius: 1).fill()
+            NSRect(x: 8, y: 8, width: 5, height: 5).fill()
+            NSBezierPath(roundedRect: NSRect(x: 3, y: 3, width: 5, height: 5), xRadius: 1, yRadius: 1).fill()
+            if sharing {
+                NSColor.controlAccentColor.set()
+                let origin = NSPoint(x: 14.5, y: 3.5)
+                NSBezierPath(ovalIn: NSRect(x: 13.2, y: 2.2, width: 2.6, height: 2.6)).fill()
+                for radius: CGFloat in [3, 5.6] {
+                    let wave = NSBezierPath()
+                    wave.lineWidth = 1.6
+                    wave.lineCapStyle = .round
+                    wave.appendArc(withCenter: origin, radius: radius, startAngle: 0, endAngle: 90)
+                    wave.stroke()
+                }
+            } else {
+                NSBezierPath(roundedRect: NSRect(x: 13, y: 3, width: 5, height: 5), xRadius: 1, yRadius: 1).fill()
+            }
+            return true
+        }
+        icon.isTemplate = !sharing
+        button.image = icon
+        button.setAccessibilityLabel(title)
         button.toolTip = title
         button.target = self
         button.action = #selector(click)
@@ -28,19 +49,7 @@ final class MenuBar: NSObject, ObservableObject {
     }
 
     @objc private func click() {
-        guard let button = item.button, let host else { return }
-        let event = NSApp.currentEvent
-        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
-            popover.close()
-            let options = NSMenu()
-            if host.running {
-                options.addItem(withTitle: "Stop Sharing", action: #selector(stop), keyEquivalent: "").target = self
-            }
-            options.addItem(withTitle: "Settings", action: #selector(settings), keyEquivalent: ",").target = self
-            options.addItem(.separator())
-            options.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
-            options.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY), in: button)
-        } else if popover.isShown {
+        if popover.isShown {
             popover.close()
         } else {
             showConnections()
@@ -66,15 +75,11 @@ final class MenuBar: NSObject, ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    @objc private func settings() { showSettings(.general) }
-
     func showSettings(_ tab: SettingsTab) {
         self.tab = tab
         activate()
-        openSettings?()
+        host?.openSettings?()
     }
-
-    @objc private func stop() { host?.stop() }
 
     func reload() {
         do { savedNames = try links.names() }
@@ -132,27 +137,42 @@ private struct ConnectionsPanel: View {
             if menu.adding {
                 NewConnection(menu: menu, adding: $menu.adding).padding(16)
             } else {
-                ViewThatFits(in: .vertical) {
-                    rows.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { rows }.frame(height: 400)
+                VStack(spacing: 4) {
+                    screenSharing
+                    Divider().padding(.horizontal, 8)
+                    HStack {
+                        Text("Connections").font(.subheadline.bold()).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("New Connection…", systemImage: "plus") { menu.adding = true }
+                            .labelStyle(.iconOnly).help("New Connection")
+                    }
+                    .padding(.horizontal, 8).padding(.top, 4)
+                    ViewThatFits(in: .vertical) {
+                        connections.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { connections }.frame(height: 320)
+                    }
+                    .frame(maxHeight: 320)
+                    Divider().padding(.horizontal, 8)
+                    menuItem("Settings…") { menu.showSettings(.general) }.keyboardShortcut(",")
+                    menuItem("Quit Voxl") { NSApp.terminate(nil) }.keyboardShortcut("q")
                 }
-                .frame(maxHeight: 400)
-                .buttonStyle(.plain).padding(10)
+                .buttonStyle(.plain).padding(8)
             }
         }
-        .tint(.indigo).frame(width: 336).fixedSize(horizontal: false, vertical: true)
+        .frame(width: 336).fixedSize(horizontal: false, vertical: true)
     }
 
-    private var rows: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            screenSharing
-            HStack {
-                Text("Connections").font(.subheadline.bold()).foregroundStyle(.secondary)
-                Spacer()
-                Button("New Connection…", systemImage: "plus") { menu.adding = true }
-                    .labelStyle(.iconOnly).help("New Connection")
+    private func menuItem(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).frame(maxWidth: .infinity, alignment: .leading).modifier(ItemHighlight())
+        }
+    }
+
+    private var connections: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if menu.viewers.isEmpty && menu.savedNames.isEmpty {
+                Text("No connections").foregroundStyle(.secondary).padding(8)
             }
-            .padding(.horizontal, 8).padding(.top, 4)
             ForEach(menu.viewers, id: \.self) { viewer in
                 OutgoingRow(viewer: viewer) { menu.show(viewer) }
             }
@@ -160,24 +180,22 @@ private struct ConnectionsPanel: View {
                 let (address, readOnly) = SavedLinks.details(name)
                 if !menu.viewers.contains(where: { $0.connection.address == address }) {
                     Toggle(isOn: Binding(get: { false }, set: { if $0 { menu.reconnect(name) } })) {
-                        HStack {
-                            ComputerLabel(address: address, detail: readOnly ? "View Only" : "Remote Control")
-                            Spacer()
-                        }.contentShape(Rectangle())
+                        ComputerLabel(address: address, detail: readOnly ? "View Only" : "Remote Control")
                     }
-                    .toggleStyle(.switch).padding(8).help("Connect to \(address)")
+                    .toggleStyle(.switch).modifier(ItemHighlight()).help("Connect to \(address)")
                     .contextMenu {
                         Button("Forget Connection…", role: .destructive) { menu.forget(name) }
                     }
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var screenSharing: some View {
         HStack {
             let status = host.fingerprint != nil ? "On" : host.running ? "Starting…" : "Off"
-            summary("Screen Sharing", detail: status, active: host.running)
+            MenuLabel(title: "Screen Sharing", detail: status, icon: sharingSymbol, active: host.running)
                 .contextMenu {
                     ForEach(host.clients.keys.sorted(), id: \.self) { id in
                         if let address = host.clients[id] {
@@ -185,8 +203,8 @@ private struct ConnectionsPanel: View {
                         }
                     }
                 }
-            Button { menu.showSettings(.sharing) } label: { gear }
-                .accessibilityLabel("Sharing Settings").help("Sharing Settings")
+            Button("Sharing Settings", systemImage: "gearshape") { menu.showSettings(.sharing) }
+                .labelStyle(.iconOnly).font(.title3).help("Sharing Settings")
             Toggle("Screen Sharing", isOn: Binding(get: { host.running }, set: { enabled in
                 if enabled {
                     host.refreshNetworks()
@@ -197,9 +215,9 @@ private struct ConnectionsPanel: View {
                 }
             }))
             .toggleStyle(.switch).labelsHidden()
-            .background(host.running ? Color.indigo : .clear, in: Capsule())
+            .background(host.running ? Color.accentColor : .clear, in: Capsule())
         }
-        .padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 18))
+        .modifier(ItemHighlight())
     }
 }
 
@@ -210,38 +228,66 @@ private struct OutgoingRow: View {
     var body: some View {
         HStack {
             Button(action: show) {
-                HStack {
-                    ComputerLabel(address: viewer.connection.address, connected: viewer.status == .connected,
-                                  detail: viewer.status.rawValue)
-                    Spacer()
-                }.contentShape(Rectangle())
-            }.help("Show viewer")
+                ComputerLabel(address: viewer.connection.address, detail: viewer.status.rawValue,
+                              connected: viewer.status == .connected)
+            }
+            .help("Show viewer")
             .contextMenu {
                 Toggle("Send Keyboard Shortcuts", isOn: $viewer.sendShortcuts).disabled(viewer.readOnly)
                 Button("Toggle Full Screen") { show(); viewer.toggleFullScreen() }
             }
             Toggle("Connection to \(viewer.connection.address)", isOn: Binding(get: { true }, set: { if !$0 { viewer.close() } }))
                 .toggleStyle(.switch).labelsHidden()
-                .background(.indigo, in: Capsule())
+                .background(Color.accentColor, in: Capsule())
                 .help("Disconnect \(viewer.connection.address)")
         }
-        .padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 18))
+        .modifier(ItemHighlight())
     }
 }
 
-private func summary(_ title: String, detail: String, active: Bool) -> some View {
-    HStack(spacing: 10) {
-        Image(systemName: sharingSymbol).font(.title).symbolRenderingMode(.hierarchical)
-            .foregroundStyle(active ? Color.indigo : Color.secondary).accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.headline)
-            Text(detail).font(.subheadline).foregroundStyle(.secondary)
-        }
-        .lineLimit(1).truncationMode(.middle)
-        Spacer(minLength: 0)
-    }.contentShape(Rectangle())
+private struct ComputerLabel: View {
+    let address: String
+    let detail: String
+    var connected = false
+
+    var body: some View {
+        MenuLabel(title: address, detail: detail, icon: SavedLinks.device(for: address)?.icon ?? "globe", active: connected)
+            .help(address)
+    }
 }
 
-private var gear: some View {
-    Image(systemName: "gearshape").font(.title3).frame(width: 36, height: 36).background(.quaternary, in: Circle())
+private struct MenuLabel: View {
+    let title: String
+    let detail: String
+    let icon: String
+    let active: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).font(.title3)
+                .foregroundStyle(active ? Color.white : Color.primary)
+                .frame(width: 30, height: 30)
+                .background(active ? Color.accentColor : Color.secondary.opacity(0.2), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+            }
+            .lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+        }.contentShape(Rectangle())
+    }
+}
+
+private struct ItemHighlight: ViewModifier {
+    @ViewState private var hovered = false
+
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, 8).padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .background {
+                if hovered { RoundedRectangle(cornerRadius: 10).fill(.quaternary) }
+            }
+            .onHover { hovered = $0 }
+    }
 }
