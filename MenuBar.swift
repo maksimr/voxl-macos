@@ -25,15 +25,7 @@ final class MenuBar: NSObject, ObservableObject {
             NSBezierPath(roundedRect: NSRect(x: 3, y: 3, width: 5, height: 5), xRadius: 1, yRadius: 1).fill()
             if sharing {
                 NSColor.controlAccentColor.set()
-                let origin = NSPoint(x: 14.5, y: 3.5)
-                NSBezierPath(ovalIn: NSRect(x: 13.2, y: 2.2, width: 2.6, height: 2.6)).fill()
-                for radius: CGFloat in [3, 5.6] {
-                    let wave = NSBezierPath()
-                    wave.lineWidth = 1.6
-                    wave.lineCapStyle = .round
-                    wave.appendArc(withCenter: origin, radius: radius, startAngle: 0, endAngle: 90)
-                    wave.stroke()
-                }
+                NSBezierPath(ovalIn: NSRect(x: 13, y: 2, width: 6, height: 6)).fill()
             } else {
                 NSBezierPath(roundedRect: NSRect(x: 13, y: 3, width: 5, height: 5), xRadius: 1, yRadius: 1).fill()
             }
