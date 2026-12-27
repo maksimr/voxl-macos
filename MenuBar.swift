@@ -85,6 +85,17 @@ final class MenuBar: NSObject, ObservableObject {
         host?.openSettings?()
     }
 
+    func restart() {
+        // Wait for this instance to exit so Launch Services doesn't just activate it.
+        let script = #"while kill -0 "$1" 2>/dev/null; do /bin/sleep 0.1; done; exec /usr/bin/open "$2""#
+        do {
+            try Process.run(URL(fileURLWithPath: "/bin/sh"), arguments: [
+                "-c", script, "restart", String(getpid()), Bundle.main.bundlePath
+            ])
+            NSApp.terminate(nil)
+        } catch { NSAlert(error: error).runModal() }
+    }
+
     func reload() {
         do { savedNames = try links.names() }
         catch { NSAlert(error: error).runModal() }
@@ -158,6 +169,7 @@ private struct ConnectionsPanel: View {
                     .frame(maxHeight: 320)
                     Divider().padding(.horizontal, 8)
                     menuItem("Settings…") { menu.showSettings(.general) }.keyboardShortcut(",")
+                    menuItem("Restart", action: menu.restart)
                     menuItem("Quit Voxl") { NSApp.terminate(nil) }.keyboardShortcut("q")
                 }
                 .buttonStyle(.plain).padding(8)
