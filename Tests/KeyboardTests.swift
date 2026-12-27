@@ -24,8 +24,11 @@ struct KeyboardTests {
                 const input = document.getElementById('kbd');
                 input.focus();
                 let spotlight = 0;
+                const shortcuts = [];
                 input.addEventListener('keydown', e => {
                     if (e.metaKey && e.code === 'Space') spotlight++;
+                    if (['Meta', 'Shift', 'Control'].includes(e.key)) shortcuts.push(e.key);
+                    if (e.code === 'KeyS' && e.shiftKey && (e.metaKey || e.ctrlKey)) shortcuts.push(e.key);
                     e.preventDefault();
                 });
             </script>
@@ -39,10 +42,11 @@ struct KeyboardTests {
                 precondition(web.capturing == expected, "Expected keyboard capture: \(expected)")
                 assert(app.presentationOptions == originalOptions, "Keyboard capture must not restrict local app switching")
             }
-            @MainActor func key(_ code: Int, _ char: String, _ flags: NSEvent.ModifierFlags) {
-                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+            @MainActor func key(_ code: Int, _ char: String, _ flags: NSEvent.ModifierFlags,
+                                ignoringModifiers: String? = nil, type: NSEvent.EventType = .keyDown) {
+                let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, characters: char, charactersIgnoringModifiers: char,
+                    context: nil, characters: char, charactersIgnoringModifiers: ignoringModifiers ?? char,
                     isARepeat: false, keyCode: UInt16(code))!
                 app.sendEvent(event)
             }
@@ -61,6 +65,21 @@ struct KeyboardTests {
                 key(kVK_Space, " ", .command)
                 let received = try await web.evaluateJavaScript("spotlight") as? Int
                 assert(received == 1)
+                key(kVK_Command, "", .command, type: .flagsChanged)
+                key(kVK_Shift, "", [.command, .shift], type: .flagsChanged)
+                key(kVK_ANSI_S, "s", [.command, .shift], ignoringModifiers: "S")
+                key(kVK_Command, "", .shift, type: .flagsChanged)
+                key(kVK_Control, "", [.control, .shift], type: .flagsChanged)
+                key(kVK_ANSI_S, "\u{13}", [.control, .shift], ignoringModifiers: "S")
+                key(kVK_ANSI_S, "\u{13}", [.control, .shift], ignoringModifiers: "S", type: .keyUp)
+                key(kVK_Control, "", .shift, type: .flagsChanged)
+                key(kVK_Shift, "", [], type: .flagsChanged)
+                for _ in 0..<50 {
+                    if try await web.evaluateJavaScript("shortcuts.length") as? Int == 5 { break }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                let shortcuts = try await web.evaluateJavaScript("shortcuts") as? [String]
+                assert(shortcuts == ["Meta", "Shift", "S", "Control", "S"], "Unexpected shortcuts: \(String(describing: shortcuts))")
                 key(kVK_Escape, "\u{1b}", [.control, .option])
                 await expectCapture(false)
                 for _ in 0..<50 {
@@ -83,7 +102,7 @@ struct KeyboardTests {
                 _ = try await web.evaluateJavaScript("document.getElementById('status').dataset.ended = 'true'")
                 for _ in 0..<50 where !ended { try await Task.sleep(for: .milliseconds(20)) }
                 assert(ended)
-                print("PASS: session readiness, remote Command-Space, local release, refocus, view-only and disconnect")
+                print("PASS: session readiness, remote Command-Space and shifted shortcuts, local release, refocus, view-only and disconnect")
                 exit(0)
             } catch { fatalError(error.localizedDescription) }
         }

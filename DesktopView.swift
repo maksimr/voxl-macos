@@ -91,6 +91,16 @@ final class DesktopView: WKWebView {
             window?.makeFirstResponder(nil)
             return
         }
+        // The host infers Shift from the character. AppKit's shortcut text can be lowercase even with Shift held.
+        if capturing, !event.modifierFlags.isDisjoint(with: [.command, .control]),
+           let key = event.charactersIgnoringModifiers, !key.isEmpty, key != event.characters,
+           let shortcut = NSEvent.keyEvent(with: .keyDown, location: event.locationInWindow,
+               modifierFlags: event.modifierFlags, timestamp: event.timestamp, windowNumber: event.windowNumber,
+               context: nil, characters: key, charactersIgnoringModifiers: key,
+               isARepeat: event.isARepeat, keyCode: event.keyCode) {
+            super.keyDown(with: shortcut)
+            return
+        }
         super.keyDown(with: event)
     }
 
