@@ -33,7 +33,7 @@ cp "$src/web/inter-LICENSE.txt" "$res/"
 cp "$(pkg-config --variable=prefix x264)/COPYING" "$res/x264-GPL-2.0.txt"
 cp "$(pkg-config --variable=prefix opus)/COPYING" "$res/Opus-LICENSE.txt"
 swiftc -O -target "$(uname -m)-apple-macos14.0" -parse-as-library \
-    Voxl.swift Host.swift HostPassword.swift Connection.swift SavedLinks.swift DesktopView.swift Viewer.swift MenuBar.swift -o "$bin/Voxl"
+    Voxl.swift Host.swift HostToken.swift Connection.swift SavedLinks.swift DesktopView.swift Viewer.swift MenuBar.swift -o "$bin/Voxl"
 rm -f "$bin/voxl-host"
 strip -S -o "$host" "$src/target/release/voxl-host"
 if otool -L "$host" | tail -n +2 | grep -vE '^[[:space:]]+/(System/|usr/lib/)'; then

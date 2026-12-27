@@ -62,6 +62,10 @@ final class MenuBar: NSObject, ObservableObject {
         guard !popover.isShown else { return }
         reload()
         popover.behavior = .transient
+        // AppKit doesn't expose a public switch for the popover arrow.
+        if popover.responds(to: NSSelectorFromString("setShouldHideAnchor:")) {
+            popover.setValue(true, forKey: "shouldHideAnchor")
+        }
         let controller = NSHostingController(rootView: ConnectionsPanel(menu: self, host: host))
         controller.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
         popover.contentViewController = controller
@@ -89,7 +93,7 @@ final class MenuBar: NSObject, ObservableObject {
     func forget(_ name: String) {
         let prompt = NSAlert()
         prompt.messageText = "Forget \(name)?"
-        prompt.informativeText = "This removes the saved address from this Mac’s Keychain."
+        prompt.informativeText = "This removes the saved link from this Mac’s Keychain. It doesn’t revoke access on the host."
         prompt.addButton(withTitle: "Forget").hasDestructiveAction = true
         prompt.addButton(withTitle: "Cancel")
         guard prompt.runModal() == .alertFirstButtonReturn else { return }
@@ -194,17 +198,8 @@ private struct ConnectionsPanel: View {
 
     private var screenSharing: some View {
         HStack {
-            let status = host.fingerprint != nil ? "On" : host.running ? "Starting…" : "Off"
-            MenuLabel(title: "Screen Sharing", detail: status, icon: sharingSymbol, active: host.running)
-                .contextMenu {
-                    ForEach(host.clients.keys.sorted(), id: \.self) { id in
-                        if let address = host.clients[id] {
-                            Button("Disconnect \(address)") { host.disconnect(id) }
-                        }
-                    }
-                }
-            Button("Sharing Settings", systemImage: "gearshape") { menu.showSettings(.sharing) }
-                .labelStyle(.iconOnly).font(.title3).help("Sharing Settings")
+            MenuLabel(title: "Screen Sharing", detail: host.running && host.link == nil ? "Starting…" : nil,
+                      icon: sharingSymbol, active: host.running)
             Toggle("Screen Sharing", isOn: Binding(get: { host.running }, set: { enabled in
                 if enabled {
                     host.refreshNetworks()
@@ -218,6 +213,18 @@ private struct ConnectionsPanel: View {
             .background(host.running ? Color.accentColor : .clear, in: Capsule())
         }
         .modifier(ItemHighlight())
+        .contextMenu {
+            if let link = host.link {
+                CopyLinkButton(url: link.url(for: host.address), title: "Copy Link")
+            }
+            Button("Sharing Settings…", systemImage: "gearshape") { menu.showSettings(.sharing) }
+            if !host.clients.isEmpty { Divider() }
+            ForEach(host.clients.keys.sorted(), id: \.self) { id in
+                if let address = host.clients[id] {
+                    Button("Disconnect \(address)") { host.disconnect(id) }
+                }
+            }
+        }
     }
 }
 
@@ -258,7 +265,7 @@ private struct ComputerLabel: View {
 
 private struct MenuLabel: View {
     let title: String
-    let detail: String
+    let detail: String?
     let icon: String
     let active: Bool
 
@@ -271,7 +278,7 @@ private struct MenuLabel: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
             }
             .lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)

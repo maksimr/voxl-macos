@@ -4,15 +4,13 @@ import SystemConfiguration
 
 @MainActor
 final class Host: NSObject, NSApplicationDelegate, ObservableObject {
-    @Published var address = "" { didSet { if address != oldValue { accessChanged() } } }
-    @Published var control = true { didSet { if control != oldValue { accessChanged() } } }
-    @Published var requiresPassword = true { didSet { saveSharingSettings() } }
-    @Published private(set) var hasPassword = false
+    @Published var address = "" { didSet { saveSharingSettings() } }
+    @Published var control = true { didSet { saveSharingSettings() } }
     @Published var highQualityRetina = true { didSet { saveSharingSettings() } }
     @Published var shareOnLaunch = false { didSet { saveSharingSettings() } }
     @Published private(set) var networks: [String] = []
     @Published private(set) var running = false
-    @Published private(set) var fingerprint: String?
+    @Published private(set) var link: SharingLink?
     @Published private(set) var magicDNSName: String?
     @Published private(set) var message = ""
     @Published private(set) var clients: [UInt64: String] = [:]
@@ -26,30 +24,27 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
            let allowControl = settings["control"] as? Bool {
             address = ip
             control = allowControl
-            requiresPassword = settings["requiresPassword"] as? Bool ?? true
             highQualityRetina = settings["highQualityRetina"] as? Bool ?? true
             shareOnLaunch = settings["shareOnLaunch"] as? Bool ?? false
         }
         super.init()
-        hasPassword = !address.isEmpty && password.isSet
     }
 
-    private var password: HostPassword { HostPassword(address: address, control: control) }
+    private var hostToken: HostToken { HostToken(address: address, control: control) }
 
-    private func accessChanged() {
-        // Never carry password-free access over to another network or control mode.
-        requiresPassword = true
-        hasPassword = password.isSet
-    }
-
-    func setPassword(_ value: String) throws {
-        try password.save(value)
-        hasPassword = true
+    func revokeLink() {
+        guard !running, !address.isEmpty else { return }
+        do {
+            try hostToken.revoke()
+            message = "Link revoked. Start sharing to copy a new link."
+        } catch {
+            message = "Couldn’t revoke the link: \(error.localizedDescription)"
+        }
     }
 
     private func saveSharingSettings() {
         let settings: [String: Any] = ["address": address, "control": control, "shareOnLaunch": shareOnLaunch,
-                                       "requiresPassword": requiresPassword, "highQualityRetina": highQualityRetina]
+                                       "highQualityRetina": highQualityRetina]
         UserDefaults.standard.set(settings, forKey: "lastSharing")
         UserDefaults.standard.removeObject(forKey: "loginSharing")
     }
@@ -106,17 +101,9 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         // --allowed-hosts treats commas, leading dots and wildcards specially.
         let full = name.hasSuffix(".") ? String(name.dropLast()) : name
         guard full.utf8.count <= 253,
-              full.wholeMatch(of: #/[a-zA-Z0-9-]+(?:.[a-zA-Z0-9-]+)+/#) != nil,
+              full.wholeMatch(of: #/[a-zA-Z0-9-]+(?:[.][a-zA-Z0-9-]+)+/#) != nil,
               inet_addr(full) == INADDR_NONE else { return [] }
         return [String(full.prefix { $0 != "." }), full]
-    }
-
-    func configureLogin(_ process: Process) throws {
-        if requiresPassword {
-            process.environment?["VOXL_PASSWORD"] = try password.load()
-        } else {
-            process.arguments?.append("--enable-basic-auth=false")
-        }
     }
 
     var qualityArguments: [String] {
@@ -133,10 +120,6 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         }
         let address = self.address
         let readOnly = !control
-        guard !requiresPassword || hasPassword else {
-            message = "Set a password before sharing."
-            return
-        }
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
             message = "Allow Voxl in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen Voxl."
             return
@@ -146,13 +129,15 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         process.executableURL = Bundle.main.bundleURL.appending(path: "Contents/Helpers/voxl-host")
         process.arguments = ["--addr=\(address)", "--port=6901", "--tls", "--read-only=\(readOnly)",
                              "--file-transfers=none", "--enable-clipboard=false"] + qualityArguments
-        process.environment = ["VOXL_TLS_DIR": directory.path, "HOME": NSHomeDirectory(), "RUST_LOG": "info"]
+        let token: String
         do {
-            try configureLogin(process)
+            token = try hostToken.loadOrCreate()
         } catch {
-            message = "Sharing didn’t start. Couldn’t read the password from Keychain: \(error.localizedDescription)"
+            message = "Sharing didn’t start. Couldn’t access the link in Keychain: \(error.localizedDescription)"
             return
         }
+        process.environment = ["VOXL_PASSWORD": token, "VOXL_TLS_DIR": directory.path,
+                               "HOME": NSHomeDirectory(), "RUST_LOG": "info"]
         process.standardInput = Pipe()
         let log = Pipe()
         process.standardError = log
@@ -187,7 +172,8 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
                         return
                     }
                     if line.contains("listening on https://\(address):6901") {
-                        fingerprint = try Connection.fingerprint(pem: directory.appending(path: "voxl-tls.pem"))
+                        let fingerprint = try Connection.fingerprint(pem: directory.appending(path: "voxl-tls.pem"))
+                        link = SharingLink(token: token, fingerprint: fingerprint)
                         message = needsAccess && !readOnly ? "Allow Voxl in Privacy & Security → Accessibility for remote control." : ""
                     }
                 }
@@ -219,7 +205,7 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         server = nil
         clients.removeAll()
         running = false
-        fingerprint = nil
+        link = nil
         magicDNSName = nil
         message = ""
     }

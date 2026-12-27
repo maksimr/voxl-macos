@@ -70,12 +70,12 @@ struct NewConnection: View {
         let connection = Connection(link)
         VStack(alignment: .leading, spacing: 12) {
             Text("New Connection").font(.title2.bold())
-            TextField("IP address or hostname, e.g. mac-mini", text: $link)
+            TextField("Voxl link or host address", text: $link)
                 .textFieldStyle(.roundedBorder).controlSize(.large).privacySensitive()
             if !link.isEmpty && connection == nil {
                 Text("Enter a host or HTTPS address. HTTP only works on localhost.").foregroundStyle(.red)
             } else {
-                Text("If the Mac requires a password, you’ll be asked to paste it after connecting.").foregroundStyle(.secondary)
+                Text("Paste the full private link. Voxl saves it in Keychain after you connect.").foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
@@ -92,21 +92,26 @@ struct NewConnection: View {
     }
 }
 
+struct CopyLinkButton: View {
+    let url: String
+    var title = "Copy"
+
+    var body: some View {
+        Button(title, systemImage: "link") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url, forType: .string)
+        }
+        .help("Copy private sharing link")
+    }
+}
+
 private struct Sharing: View {
     @ObservedObject var host: Host
-    @ViewState private var editingPassword = false
-    @ViewState private var confirmOpenAccess = false
-    @ViewState private var password = ""
-    @ViewState private var confirmation = ""
-
-    private var openAccessWarning: String {
-        host.control ? "Anyone who can reach this address can see and control this Mac and hear system audio."
-                     : "Anyone who can reach this address can see your screen and hear system audio."
-    }
+    @ViewState private var confirmRevocation = false
 
     var body: some View {
         Form {
-            if host.running && host.fingerprint == nil {
+            if host.running && host.link == nil {
                 Text(host.message)
             } else if !host.message.isEmpty {
                 Label {
@@ -138,58 +143,34 @@ private struct Sharing: View {
                 Toggle("Allow remote control", isOn: $host.control)
             }
             .disabled(host.running)
-            Section("Access") {
-                Toggle("Require password", isOn: Binding(get: { host.requiresPassword }, set: { required in
-                    if required { host.requiresPassword = true } else { confirmOpenAccess = true }
-                }))
-                .disabled(host.running)
-                .confirmationDialog("Share without a password?", isPresented: $confirmOpenAccess, titleVisibility: .visible) {
-                    Button("Allow Without Password", role: .destructive) { host.requiresPassword = false }
-                } message: {
-                    Text(openAccessWarning + " This also applies when Voxl starts sharing automatically.")
-                }
-                if !host.requiresPassword {
-                    Text(openAccessWarning).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                } else if !host.running {
-                    LabeledContent(host.hasPassword ? "Password saved in Keychain" : "Set a password to start sharing") {
-                        Button(host.hasPassword ? "Change Password…" : "Set Password…") { editingPassword = true }
-                            .disabled(host.address.isEmpty)
-                    }
-                }
-                if let fingerprint = host.fingerprint {
-                    LabeledContent("Connect to") { Text("\(host.address):6901").textSelection(.enabled) }
+            Section("Private Link") {
+                Text(host.control ? "Anyone with the link can see and control this Mac and hear system audio while you share."
+                                  : "Anyone with the link can see your screen and hear system audio while you share.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let link = host.link {
+                    LabeledContent(host.address) { CopyLinkButton(url: link.url(for: host.address)) }
                     if let name = host.magicDNSName {
-                        LabeledContent("Tailscale MagicDNS") { Text(name).textSelection(.enabled) }
+                        LabeledContent("Tailscale MagicDNS: \(name)") { CopyLinkButton(url: link.url(for: name)) }
                     }
-                    Text("Verify this SHA-256 fingerprint on the other Mac:\n\(fingerprint)")
+                    Text("Verify this SHA-256 fingerprint in the browser:\n\(link.fingerprint)")
                         .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
+                } else if !host.running {
+                    LabeledContent("Start sharing to copy a reusable link.") {
+                        Button("Revoke Link…") { confirmRevocation = true }
+                            .disabled(host.address.isEmpty)
+                            .confirmationDialog("Revoke the \(host.control ? "remote-control" : "view-only") link for \(host.address)?",
+                                                isPresented: $confirmRevocation, titleVisibility: .visible) {
+                                Button("Revoke Link", role: .destructive) { host.revokeLink() }
+                            } message: {
+                                Text("Everyone using this link will need a new one next time you share.")
+                            }
+                    }
                 }
             }
+            .labelStyle(.titleOnly)
         }
         .formStyle(.grouped)
-        .sheet(isPresented: $editingPassword, onDismiss: { password = ""; confirmation = "" }) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(host.hasPassword ? "Change Password" : "Set Password").font(.title2.bold())
-                Text("Voxl saves this password in Keychain for \(host.control ? "remote control" : "view only") at \(host.address).")
-                    .foregroundStyle(.secondary)
-                SecureField("New password", text: $password)
-                SecureField("Confirm password", text: $confirmation)
-                HStack {
-                    Spacer()
-                    Button("Cancel") { editingPassword = false }.keyboardShortcut(.cancelAction)
-                    Button("Save") {
-                        do {
-                            try host.setPassword(password)
-                            editingPassword = false
-                        } catch { NSAlert(error: error).runModal() }
-                    }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!HostPassword.isValid(password) || password != confirmation)
-                }
-            }
-            .padding(24).frame(width: 380)
-        }
     }
 }
 

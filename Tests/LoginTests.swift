@@ -17,7 +17,7 @@ struct LoginTests {
         assert(Host().highQualityRetina)
         assert(Host.magicDNSNames(for: "127.0.0.1").isEmpty)
         assert(Host.allowedNames("mac-mini.tailnet.ts.net.") == ["mac-mini", "mac-mini.tailnet.ts.net"])
-        for invalid in ["100.64.0.2", ".ts.net", "*.ts.net", "mac-mini,*.ts.net", "mac-mini..ts.net"] {
+        for invalid in ["100.64.0.2", ".ts.net", "*.ts.net", "mac-mini,*.ts.net", "mac-mini..ts.net", "mini@host.test", "mini?host.test"] {
             assert(Host.allowedNames(invalid).isEmpty)
         }
         defaults.set(["address": "127.0.0.1", "control": true], forKey: "loginSharing")
@@ -30,40 +30,24 @@ struct LoginTests {
         assert(host.clients == [2: "100.64.0.1"])
         host.stop()
         assert(host.clients.isEmpty)
-        assert(host.requiresPassword)
         assert(host.qualityArguments == ["--max-capture-pixels=8294400", "--min-kbps=24000", "--max-kbps=80000",
                                          "--crf=16", "--paintover-crf=10", "--framerate=60", "--virtual-retina=true"])
         host.highQualityRetina = false
         host.shareOnLaunch = true
         host.control = false
-        host.requiresPassword = false
         assert(defaults.object(forKey: "loginSharing") == nil)
         let restored = Host()
         restored.refreshNetworks()
         assert(restored.shareOnLaunch)
         assert(restored.address == "127.0.0.1" && !restored.control)
-        assert(restored.qualityArguments.isEmpty && !restored.requiresPassword)
-        let open = Process()
-        open.arguments = []
-        open.environment = [:]
-        try restored.configureLogin(open)
-        assert(open.arguments == ["--enable-basic-auth=false"] && open.environment?.isEmpty == true)
+        assert(restored.qualityArguments.isEmpty && restored.link == nil)
         restored.address = UUID().uuidString
-        assert(restored.requiresPassword && !restored.hasPassword)
-        let protected = Process()
-        protected.arguments = []
-        protected.environment = [:]
-        assert((try? restored.configureLogin(protected)) == nil && protected.arguments == [])
-        let password = HostPassword(address: restored.address, control: false)
-        defer { try? password.revoke() }
-        try restored.setPassword("test password")
-        try restored.configureLogin(protected)
-        assert(protected.arguments == [] && protected.environment?["VOXL_PASSWORD"] == "test password")
-        restored.requiresPassword = false
-        restored.control = true
-        assert(restored.requiresPassword && !restored.hasPassword)
-        restored.control = false
-        assert(restored.hasPassword)
+        let view = HostToken(address: restored.address, control: false)
+        defer { try? view.revoke() }
+        let first = try view.loadOrCreate()
+        restored.revokeLink()
+        let next = try view.loadOrCreate()
+        assert(first != next)
         restored.address = "unavailable"
         let automatic = Host()
         automatic.applicationDidFinishLaunching(launch)

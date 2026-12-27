@@ -18,7 +18,6 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private weak var web: DesktopView?
     let connection: Connection
     private var pin: String?
-    private var credentials: URLCredential?
 
     init(_ connection: Connection, onConnected: ((_ readOnly: Bool, _ address: String) -> Void)? = nil) {
         self.connection = connection
@@ -82,7 +81,6 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     func windowWillClose(_ notification: Notification) {
         if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .abort) }
         web?.setCapture(false)
-        credentials = nil
         web?.onStatus = nil
         web?.onConnected = nil
         web?.stopLoading()
@@ -120,38 +118,21 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
             return completionHandler(.useCredential, URLCredential(trust: trust))
         }
         if space.authenticationMethod == NSURLAuthenticationMethodHTTPBasic {
-            // WebKit challenges the desktop WebSocket separately from the page.
-            if challenge.previousFailureCount == 0, let credentials {
-                return completionHandler(.useCredential, credentials)
-            }
-            let prompt = NSAlert()
-            prompt.messageText = "Password for \(space.host)"
-            if challenge.previousFailureCount > 0 { prompt.informativeText = "Incorrect password. Try again." }
-            let password = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-            password.placeholderString = "Enter or paste the sharing password"
-            prompt.accessoryView = password
-            prompt.addButton(withTitle: "Connect")
-            prompt.addButton(withTitle: "Cancel")
-            prompt.window.initialFirstResponder = password
-            prompt.beginSheetModal(for: window) { [weak self] response in
-                guard let self, response == .alertFirstButtonReturn else {
-                    completionHandler(.cancelAuthenticationChallenge, nil)
-                    if response != .abort { self?.close() }
-                    return
-                }
-                self.credentials = URLCredential(user: "voxl", password: password.stringValue, persistence: .forSession)
-                completionHandler(.useCredential, self.credentials)
-            }
-            return
+            showFailure("Ask the host for the current private link and paste it into New Connection.")
+            return completionHandler(.cancelAuthenticationChallenge, nil)
         }
         completionHandler(.performDefaultHandling, nil)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        guard window.isVisible else { return }
+        showFailure(error.localizedDescription + " Check the address and make sure the host is sharing.")
+    }
+
+    private func showFailure(_ message: String) {
+        guard window.isVisible, window.attachedSheet == nil else { return }
         let alert = NSAlert()
         alert.messageText = "Couldn’t connect to \(connection.url.host ?? "the host")"
-        alert.informativeText = error.localizedDescription + " Check the address and make sure the host is sharing."
+        alert.informativeText = message
         alert.beginSheetModal(for: window) { [weak self] response in
             if response != .abort { self?.close() }
         }

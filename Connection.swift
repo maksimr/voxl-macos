@@ -1,6 +1,15 @@
 import CryptoKit
 import Foundation
 
+struct SharingLink {
+    let token: String
+    let fingerprint: String
+
+    func url(for address: String) -> String {
+        "https://\(address):6901/?token=\(token)#sha256=\(fingerprint)"
+    }
+}
+
 struct Connection: Equatable {
     let url: URL
     let pin: String?
