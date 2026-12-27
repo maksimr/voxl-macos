@@ -28,9 +28,7 @@ Voxl stores a random token for each address and access mode in an owner-only fil
 
 After upgrading from Keychain-based sharing, password access or open access, send viewers the new link once. Voxl leaves old host tokens in Keychain but no longer reads them. Voxl no longer accepts the old password or allows access with just the address.
 
-On a headless Mac mini, **High Quality Retina** creates a **Voxl Retina** display when macOS has only its default headless screen, including after Apple Screen Sharing disconnects. It uses 3840 × 2160 pixels at 1920 × 1080 points. Voxl leaves attached monitors and Apple’s active virtual display alone. It releases its display when sharing stops. If the screen is asleep, macOS may finish removing it on wake.
-
-This uses the private macOS CGVirtualDisplay API. If it’s unavailable, or you choose **Standard**, Voxl uses the macOS display instead. macOS may still lock the screen and require sign-in when Apple Screen Sharing disconnects.
+Voxl captures the current macOS display. If you start sharing while Apple Screen Sharing is using a temporary virtual display, disconnecting Apple Screen Sharing removes that display and can stop Voxl. Use **Standard** instead of **High Performance** in Apple Screen Sharing to avoid this.
 
 Keep the display awake. Use a trusted network or VPN, not a public port forward. Voxl doesn't provide a relay.
 
@@ -58,6 +56,8 @@ By default, ad hoc signing ties macOS permissions to the exact build. To keep Sc
 
 ## Build locally
 
+If you previously built Voxl with virtual display support, move `.build/voxl` aside before rebuilding. The build reuses that checkout, including any old patches.
+
 With Xcode Command Line Tools installed:
 
 ```sh
@@ -66,7 +66,7 @@ brew install rust x264 opus pkgconf esbuild
 open Voxl.app
 ```
 
-The script pins [tembo/voxl](https://github.com/tembo/voxl) in `.build/voxl`. It applies `scrolling.patch` for the Retina bitrate settings, `display-recovery.patch` for virtual display changes and `clients.patch` for client tracking and disconnects. It links x264 and Opus statically and signs the app locally. Upstream Voxl is MIT licensed. The bundled x264 makes distribution subject to the GPL. See `Voxl.app/Contents/Resources` for licenses.
+The script pins [tembo/voxl](https://github.com/tembo/voxl) in `.build/voxl`. It applies `scrolling.patch` for the Retina bitrate settings and `clients.patch` for client tracking and disconnects. It links x264 and Opus statically and signs the app locally. Upstream Voxl is MIT licensed. The bundled x264 makes distribution subject to the GPL. See `Voxl.app/Contents/Resources` for licenses.
 
 Run the checks after building:
 

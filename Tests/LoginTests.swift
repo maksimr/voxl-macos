@@ -32,7 +32,7 @@ struct LoginTests {
         host.stop()
         assert(host.clients.isEmpty)
         assert(host.qualityArguments == ["--max-capture-pixels=8294400", "--min-kbps=24000", "--max-kbps=80000",
-                                         "--crf=16", "--paintover-crf=10", "--framerate=60", "--virtual-retina=true"])
+                                         "--crf=16", "--paintover-crf=10", "--framerate=60"])
         host.highQualityRetina = false
         host.shareOnLaunch = true
         host.control = false

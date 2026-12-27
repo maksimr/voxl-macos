@@ -10,14 +10,13 @@ if [[ ! -d $src/.git ]]; then
     git -C "$src" checkout -q --detach FETCH_HEAD
 fi
 [[ $(git -C "$src" rev-parse HEAD) == "$revision" ]] || { echo "Wrong Voxl revision in $src" >&2; exit 1; }
-for patch in scrolling.patch display-recovery.patch clients.patch; do
+for patch in scrolling.patch clients.patch; do
     if ! git -C "$src" apply --reverse --check --quiet "$PWD/$patch"; then
         git -C "$src" apply "$PWD/$patch"
     fi
 done
 mkdir -p "$src/src/bin"
 cp host.rs "$src/src/bin/voxl-host.rs"
-cp retina.rs "$src/src/mac/retina.rs"
 (cd "$src" && X264_STATIC=1 OPUS_STATIC=1 cargo build --locked --release --bin voxl-host)
 
 app=Voxl.app/Contents
