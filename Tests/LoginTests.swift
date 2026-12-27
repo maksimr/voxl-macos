@@ -16,6 +16,11 @@ struct LoginTests {
             eventID: AEEventID(kAEOpenApplication), targetDescriptor: nil,
             returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
         assert(Host().highQualityRetina)
+        assert(Host.magicDNSNames(for: "127.0.0.1").isEmpty)
+        assert(Host.allowedNames("mac-mini.tailnet.ts.net.") == ["mac-mini", "mac-mini.tailnet.ts.net"])
+        for invalid in ["100.64.0.2", ".ts.net", "*.ts.net", "mac-mini,*.ts.net", "mac-mini..ts.net"] {
+            assert(Host.allowedNames(invalid).isEmpty)
+        }
         defaults.set(["address": "127.0.0.1", "control": true], forKey: "lastSharing")
         let host = Host()
         assert(host.requiresPassword)

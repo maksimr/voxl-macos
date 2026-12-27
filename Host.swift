@@ -1,5 +1,6 @@
 import AppKit
 import ServiceManagement
+import SystemConfiguration
 
 @MainActor
 final class Host: NSObject, NSApplicationDelegate, ObservableObject {
@@ -12,6 +13,7 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var networks: [String] = []
     @Published private(set) var running = false
     @Published private(set) var fingerprint: String?
+    @Published private(set) var magicDNSName: String?
     @Published private(set) var message = ""
     private var server: Process?
 
@@ -94,6 +96,26 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         return result + ["127.0.0.1"]
     }
 
+    nonisolated static func magicDNSNames(for address: String) -> [String] {
+        // Only trust reverse DNS on the service using Tailscale's MagicDNS resolver.
+        guard let store = SCDynamicStoreCreate(nil, "Voxl" as CFString, nil, nil),
+              let services = SCDynamicStoreCopyMultiple(store, nil, ["State:/Network/Service/.*/IPv4"] as CFArray) as? [String: [String: Any]],
+              let key = services.first(where: { ($0.value["Addresses"] as? [String])?.contains(address) == true })?.key,
+              let dns = SCDynamicStoreCopyValue(store, (key.dropLast(4) + "DNS") as CFString) as? [String: Any],
+              let servers = dns["ServerAddresses"] as? [String], servers.contains("100.100.100.100"),
+              let name = Foundation.Host(address: address).name else { return [] }
+        return allowedNames(name)
+    }
+
+    nonisolated static func allowedNames(_ name: String) -> [String] {
+        // --allowed-hosts treats commas, leading dots and wildcards specially.
+        let full = name.hasSuffix(".") ? String(name.dropLast()) : name
+        guard full.utf8.count <= 253,
+              full.wholeMatch(of: #/[a-zA-Z0-9-]+(?:.[a-zA-Z0-9-]+)+/#) != nil,
+              inet_addr(full) == INADDR_NONE else { return [] }
+        return [String(full.prefix { $0 != "." }), full]
+    }
+
     func configureLogin(_ process: Process) throws {
         if requiresPassword {
             process.environment?["VOXL_PASSWORD"] = try password.load()
@@ -139,16 +161,23 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         process.standardInput = Pipe()
         let log = Pipe()
         process.standardError = log
-        do {
-            try process.run()
-        } catch {
-            message = error.localizedDescription
-            return
-        }
         server = process
         running = true
         message = "Starting screen sharing…"
         Task {
+            let names = await Task.detached { Self.magicDNSNames(for: address) }.value
+            guard server === process else { return }
+            if let short = names.first {
+                process.arguments?.append("--allowed-hosts=\(names.joined(separator: ","))")
+                magicDNSName = short
+            }
+            do {
+                try process.run()
+            } catch {
+                stop()
+                message = error.localizedDescription
+                return
+            }
             var failure = "Sharing ended. Check Screen Recording permission and make sure the display is awake."
             var needsAccess = false
             do {
@@ -180,6 +209,7 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         server = nil
         running = false
         fingerprint = nil
+        magicDNSName = nil
         message = ""
     }
 }

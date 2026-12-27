@@ -24,7 +24,7 @@ Keep the display awake. Use a trusted network or VPN, not a public port forward.
 
 ## Connect
 
-Click **+** or press **⌘N**, enter the host address and click **Connect**. A bare host defaults to HTTPS on port 6901. Plain HTTP is only accepted on localhost. If asked, verify the certificate fingerprint with the host before choosing **Trust and Connect**. Paste the sharing password when prompted. If the host doesn't require a password, the desktop opens without that prompt.
+Click **+** or press **⌘N**, enter the host address and click **Connect**. If the host shares on its Tailscale IP and both Macs use MagicDNS, you can enter the name shown under **Tailscale MagicDNS**, such as `mac-mini`, instead of the IP. A bare host defaults to HTTPS on port 6901. Plain HTTP is only accepted on localhost. If asked, verify the certificate fingerprint with the host before choosing **Trust and Connect**. Paste the sharing password when prompted. If the host doesn't require a password, the desktop opens without that prompt.
 
 After connecting, Voxl saves the address and verified fingerprint in this Mac’s Keychain. Next time, click **Connect** beside the computer in **All Connections**. Voxl asks for the password again for each new viewer window. Choose **Forget Connection…** from the row’s **…** menu to remove the saved connection. Close the viewer window to disconnect. You can host and view at the same time.
 

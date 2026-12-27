@@ -166,7 +166,7 @@ struct Dashboard: View {
     private var newConnection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("New Connection").font(.title2.bold())
-            TextField("IP address or host:port", text: $link)
+            TextField("IP address or hostname, e.g. mac-mini", text: $link)
                 .textFieldStyle(.roundedBorder).controlSize(.large).privacySensitive()
             if !link.isEmpty && Connection(link) == nil {
                 Text("Enter a host or HTTPS address. HTTP only works on localhost.").foregroundStyle(.red)
@@ -297,6 +297,9 @@ private struct Sharing: View {
                 }
                 if let fingerprint = host.fingerprint {
                     LabeledContent("Connect to") { Text("\(host.address):6901").textSelection(.enabled) }
+                    if let name = host.magicDNSName {
+                        LabeledContent("Tailscale MagicDNS") { Text(name).textSelection(.enabled) }
+                    }
                     Text("Verify this SHA-256 fingerprint on the other Mac:\n\(fingerprint)")
                         .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
