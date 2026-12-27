@@ -1,23 +1,27 @@
 import Foundation
-import Security
 
 struct SavedLinks {
-    var service = "local.voxl.desktop.viewer"
+    var directory = URL.applicationSupportDirectory.appending(path: "Voxl/Connections")
+    private var file: URL { directory.appending(path: "links.json") }
 
-    private var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+    private func links() throws -> [String: String] {
+        do {
+            return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
+        } catch CocoaError.fileReadNoSuchFile {
+            return [:]
+        }
+    }
+
+    private func write(_ links: [String: String]) throws {
+        let manager = FileManager.default
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true,
+                                    attributes: [.posixPermissions: 0o700])
+        try JSONEncoder().encode(links).write(to: file, options: .atomic)
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
 
     func names() throws -> [String] {
-        var lookup = query
-        lookup[kSecMatchLimit as String] = kSecMatchLimitAll
-        lookup[kSecReturnAttributes as String] = true
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(lookup as CFDictionary, &result)
-        if status == errSecItemNotFound { return [] }
-        try check(status)
-        guard let items = result as? [[String: Any]] else { throw CocoaError(.fileReadCorruptFile) }
-        return items.compactMap { $0[kSecAttrAccount as String] as? String }.sorted()
+        try links().keys.sorted()
     }
 
     static func details(_ name: String) -> (address: String, readOnly: Bool) {
@@ -55,39 +59,21 @@ struct SavedLinks {
     func save(_ link: String, readOnly: Bool) throws -> String {
         guard let connection = Connection(link) else { throw CocoaError(.fileReadCorruptFile) }
         let name = "\(connection.address) · \(readOnly ? "View only" : "Remote control")"
-        var item = query
-        item[kSecAttrAccount as String] = name
-        let data = Data(link.utf8)
-        let status = SecItemUpdate(item as CFDictionary, [kSecValueData: data] as CFDictionary)
-        if status == errSecItemNotFound {
-            item[kSecAttrLabel as String] = "Voxl · \(name)"
-            item[kSecValueData as String] = data
-            try check(SecItemAdd(item as CFDictionary, nil))
-        } else {
-            try check(status)
-        }
+        var saved = try links()
+        saved[name] = link
+        try write(saved)
         return name
     }
 
     func load(_ name: String) throws -> Connection {
-        var lookup = query
-        lookup[kSecAttrAccount as String] = name
-        lookup[kSecReturnData as String] = true
-        var result: CFTypeRef?
-        try check(SecItemCopyMatching(lookup as CFDictionary, &result))
-        guard let data = result as? Data, let link = String(data: data, encoding: .utf8),
-              let connection = Connection(link) else { throw CocoaError(.fileReadCorruptFile) }
+        guard let link = try links()[name] else { throw CocoaError(.fileReadNoSuchFile) }
+        guard let connection = Connection(link) else { throw CocoaError(.fileReadCorruptFile) }
         return connection
     }
 
     func forget(_ name: String) throws {
-        var item = query
-        item[kSecAttrAccount as String] = name
-        let status = SecItemDelete(item as CFDictionary)
-        if status != errSecItemNotFound { try check(status) }
-    }
-
-    private func check(_ status: OSStatus) throws {
-        guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        var saved = try links()
+        guard saved.removeValue(forKey: name) != nil else { return }
+        try write(saved)
     }
 }

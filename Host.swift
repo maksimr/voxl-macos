@@ -137,7 +137,7 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         do {
             token = try hostToken.loadOrCreate()
         } catch {
-            message = "Sharing didn’t start. Couldn’t access the link in Keychain: \(error.localizedDescription)"
+            message = "Sharing didn’t start. Couldn’t access the private link: \(error.localizedDescription)"
             return
         }
         process.environment = ["VOXL_PASSWORD": token, "VOXL_TLS_DIR": directory.path,

@@ -1,44 +1,35 @@
 import CryptoKit
 import Foundation
-import Security
+import System
 
 struct HostToken {
-    private let query: [String: Any]
+    let file: URL
 
     init(address: String, control: Bool) {
-        // Never reuse a legacy password or promote a view-only link to remote control.
+        let name = address.replacingOccurrences(of: "/", with: "_")
         let mode = control ? "control" : "view"
-        query = [kSecClass as String: kSecClassGenericPassword,
-                 kSecAttrService as String: "local.voxl.desktop.link-token",
-                 kSecAttrAccount as String: "\(address)/\(mode)"]
+        file = URL.applicationSupportDirectory.appending(path: "Voxl/Links/\(name)-\(mode)")
     }
 
     func loadOrCreate() throws -> String {
-        var lookup = query
-        lookup[kSecReturnData as String] = true
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(lookup as CFDictionary, &result)
         let data: Data
-        if status == errSecItemNotFound {
+        do {
+            data = try Data(contentsOf: file)
+        } catch CocoaError.fileReadNoSuchFile {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
             data = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-            var item = query
-            item[kSecValueData as String] = data
-            item[kSecAttrLabel as String] = "Voxl Private Link"
-            try check(SecItemAdd(item as CFDictionary, nil))
-        } else {
-            try check(status)
-            guard let stored = result as? Data, stored.count == 32 else { throw CocoaError(.fileReadCorruptFile) }
-            data = stored
+            let fd = try FileDescriptor.open(FilePath(file.path), .writeOnly, options: [.create, .exclusiveCreate],
+                                             permissions: [.ownerReadWrite])
+            try fd.closeAfter { _ = try fd.writeAll(data) }
         }
+        guard data.count == 32 else { throw CocoaError(.fileReadCorruptFile) }
         return data.map { String(format: "%02x", $0) }.joined()
     }
 
     func revoke() throws {
-        let status = SecItemDelete(query as CFDictionary)
-        if status != errSecItemNotFound { try check(status) }
-    }
-
-    private func check(_ status: OSStatus) throws {
-        guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        do { try FileManager.default.removeItem(at: file) }
+        catch CocoaError.fileNoSuchFile { return }
     }
 }

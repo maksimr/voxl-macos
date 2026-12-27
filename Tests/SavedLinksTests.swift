@@ -3,14 +3,22 @@ import Foundation
 @main
 struct SavedLinksTests {
     static func main() throws {
-        let store = SavedLinks(service: "local.voxl.test." + UUID().uuidString)
-        defer { for name in (try? store.names()) ?? [] { try? store.forget(name) } }
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let store = SavedLinks(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let empty = try store.names()
+        assert(empty.isEmpty)
         let pin = String(repeating: "a", count: 64)
         let link = "https://example.test:6901/?token=first#sha256=\(pin)"
         let control = try store.save(link, readOnly: false)
         let view = try store.save(link.replacingOccurrences(of: "first", with: "second"), readOnly: true)
         let other = try store.save("other.test:6901", readOnly: false)
-        let restored = SavedLinks(service: store.service)
+        let file = directory.appending(path: "links.json")
+        let folderAttributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+        let fileAttributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        assert(folderAttributes[.posixPermissions] as? Int == 0o700)
+        assert(fileAttributes[.posixPermissions] as? Int == 0o600)
+        let restored = SavedLinks(directory: directory)
         let names = try restored.names()
         assert(names.count == 3 && Set(names) == [control, view, other])
         assert(control == "example.test:6901 · Remote control")
@@ -38,5 +46,10 @@ struct SavedLinksTests {
         let unchanged = try restored.load(view)
         assert(Set(remaining) == [view, other] && unchanged.url.query == "token=second")
         assert((try? restored.load(control)) == nil)
+        try store.forget(control)
+        try Data([0]).write(to: file)
+        assert((try? store.save(link, readOnly: false)) == nil)
+        let corrupt = try Data(contentsOf: file)
+        assert(corrupt == Data([0]))
     }
 }

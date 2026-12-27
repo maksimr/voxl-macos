@@ -93,7 +93,7 @@ final class MenuBar: NSObject, ObservableObject {
     func forget(_ name: String) {
         let prompt = NSAlert()
         prompt.messageText = "Forget \(name)?"
-        prompt.informativeText = "This removes the saved link from this Mac’s Keychain. It doesn’t revoke access on the host."
+        prompt.informativeText = "This removes the saved link from this Mac. It doesn’t revoke access on the host."
         prompt.addButton(withTitle: "Forget").hasDestructiveAction = true
         prompt.addButton(withTitle: "Cancel")
         guard prompt.runModal() == .alertFirstButtonReturn else { return }
