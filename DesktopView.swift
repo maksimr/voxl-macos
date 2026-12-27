@@ -77,7 +77,6 @@ final class DesktopView: WKWebView {
             restoreShortcuts?()
             restoreShortcuts = nil
         }
-        window?.subtitle = enabled ? "Remote keyboard · ⌃⌥Esc to release" : ""
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

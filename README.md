@@ -40,7 +40,7 @@ Paste the full HTTPS link into a browser or another viewer that supports Voxl’
 
 In Voxl, click **+** or press **⌘N**, paste the link and click **Connect**. Voxl checks the certificate against the fingerprint in the link and saves the link in this Mac’s Keychain after connecting. Next time, switch the computer on under **Connections**. If the host revokes the link, use **+** to connect with its replacement. Right-click a disconnected computer and choose **Forget Connection…** to remove the saved copy. Close the viewer window to disconnect.
 
-While a controllable desktop has focus, Voxl routes keyboard shortcuts like **⌘Space** to the host. The viewer title shows **Remote keyboard**. Trackpad swipes between Spaces and full-screen apps stay on the local Mac. Press **Control+Option+Esc** to release the keyboard, then click the desktop to resume. Switching away, disconnecting, or closing the viewer restores local shortcuts. View-only sessions don't capture shortcuts. Accessibility shortcuts and some macOS-reserved combinations stay local.
+While a controllable desktop has focus, Voxl routes keyboard shortcuts like **⌘Space** to the host. Trackpad swipes between Spaces and full-screen apps stay on the local Mac. Press **Control+Option+Esc** to release the keyboard, then click the desktop to resume. Switching away, disconnecting, or closing the viewer restores local shortcuts. View-only sessions don't capture shortcuts. Accessibility shortcuts and some macOS-reserved combinations stay local.
 
 ## Keep permissions across rebuilds
 
