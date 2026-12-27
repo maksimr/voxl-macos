@@ -1,0 +1,212 @@
+diff --git a/src/hub.rs b/src/hub.rs
+index 5fd9a68..df9618a 100644
+--- a/src/hub.rs
++++ b/src/hub.rs
+@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
+ pub enum Out {
+     Bin(Bytes),
+     Text(String),
++    Disconnect,
+ }
+ 
+ pub struct Inflight {
+diff --git a/src/lib.rs b/src/lib.rs
+index a9bc8c8..a2b0a77 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -31,6 +31,7 @@ mod record;
+ #[cfg(target_os = "linux")]
+ mod screen;
+ mod server;
++pub use server::disconnect_client;
+ mod tls;
+ mod video;
+ mod wait;
+diff --git a/src/server.rs b/src/server.rs
+index e9dd8a9..a807f1b 100644
+--- a/src/server.rs
++++ b/src/server.rs
+@@ -212,12 +212,25 @@ async fn stats(State(s): State<AppState>) -> Response {
+         .into_response()
+ }
+ 
+-async fn ws_handler(ws: WebSocketUpgrade, State(s): State<AppState>) -> Response {
++static DISCONNECTS: parking_lot::Mutex<std::collections::BTreeMap<u64, tokio::sync::oneshot::Sender<()>>> =
++    parking_lot::Mutex::new(std::collections::BTreeMap::new());
++
++pub fn disconnect_client(id: u64) {
++    if let Some(tx) = DISCONNECTS.lock().remove(&id) {
++        let _ = tx.send(());
++    }
++}
++
++async fn ws_handler(
++    ws: WebSocketUpgrade,
++    State(s): State<AppState>,
++    peer: Option<axum::Extension<std::net::IpAddr>>,
++) -> Response {
+     ws.max_message_size(64 << 20)
+-        .on_upgrade(move |socket| handle_socket(socket, s))
++        .on_upgrade(move |socket| handle_socket(socket, s, peer))
+ }
+ 
+-async fn handle_socket(socket: WebSocket, s: AppState) {
++async fn handle_socket(socket: WebSocket, s: AppState, peer: Option<axum::Extension<std::net::IpAddr>>) {
+     use futures_util::{SinkExt, StreamExt};
+     let (mut sink, mut stream) = socket.split();
+     let (tx, mut rx) = mpsc::unbounded_channel::<Out>();
+@@ -231,7 +244,11 @@ async fn handle_socket(socket: WebSocket, s: AppState) {
+         }
+         s.hub.add_client(tx)
+     };
+-    log::info!("client {} connected", client.id);
++    let (disconnect, mut disconnected) = tokio::sync::oneshot::channel();
++    DISCONNECTS.lock().insert(client.id, disconnect);
++    if let Some(axum::Extension(ip)) = peer {
++        eprintln!("voxl-client {} {ip}", client.id);
++    }
+     // A viewer arriving at a dimmed Mac sees its screen, as a local user would.
+     #[cfg(target_os = "macos")]
+     crate::mac::wake_display();
+@@ -239,7 +256,7 @@ async fn handle_socket(socket: WebSocket, s: AppState) {
+     if let Some(c) = s.hub.cursor.lock().clone() {
+         client.send(Out::Bin(c));
+     }
+-    let writer = tokio::spawn(async move {
++    let mut writer = tokio::spawn(async move {
+         let dbg = std::env::var("VOXL_DEBUG_MARKER").is_ok();
+         while let Some(m) = rx.recv().await {
+             let t = Instant::now();
+@@ -247,6 +264,14 @@ async fn handle_socket(socket: WebSocket, s: AppState) {
+             let msg = match m {
+                 Out::Bin(b) => Message::Binary(b),
+                 Out::Text(t) => Message::Text(t.into()),
++                Out::Disconnect => {
++                    let close = axum::extract::ws::CloseFrame {
++                        code: 4001,
++                        reason: "Disconnected by host".into(),
++                    };
++                    let _ = sink.send(Message::Close(Some(close))).await;
++                    break;
++                }
+             };
+             if sink.send(msg).await.is_err() {
+                 break;
+@@ -273,7 +298,19 @@ async fn handle_socket(socket: WebSocket, s: AppState) {
+         })
+     };
+     let mut rtts: std::collections::VecDeque<u32> = Default::default();
+-    while let Some(Ok(msg)) = stream.next().await {
++    let mut kicked = false;
++    loop {
++        let msg = tokio::select! {
++            _ = &mut disconnected => {
++                kicked = true;
++                break;
++            }
++            _ = &mut writer => break,
++            incoming = stream.next() => match incoming {
++                Some(Ok(msg)) => msg,
++                _ => break,
++            },
++        };
+         match msg {
+             Message::Text(t) => handle_text(&s, &client, t.as_str(), &mut rtts),
+             // Every binary message from a viewer acts on the desktop (clipboard images,
+@@ -303,13 +340,18 @@ async fn handle_socket(socket: WebSocket, s: AppState) {
+         }
+     }
+     pinger.abort();
+-    writer.abort();
+     send_input(&s.hub, &client, InputEvent::ReleaseAll);
+     if let Some(tx) = &s.mic {
+         let _ = tx.send(crate::mic::MicMsg::Stop(client.id));
+     }
+     s.hub.remove_client(client.id);
+-    log::info!("client {} disconnected", client.id);
++    if kicked {
++        client.send(Out::Disconnect);
++        let _ = tokio::time::timeout(Duration::from_secs(1), &mut writer).await;
++    }
++    writer.abort();
++    DISCONNECTS.lock().remove(&client.id);
++    eprintln!("voxl-client {} -", client.id);
+ }
+ 
+ fn num<T: std::str::FromStr>(it: &mut std::str::Split<'_, char>) -> Option<T> {
+diff --git a/src/tls.rs b/src/tls.rs
+index 87bd2d1..a216c37 100644
+--- a/src/tls.rs
++++ b/src/tls.rs
+@@ -124,8 +124,8 @@ pub async fn serve(
+ ) {
+     let acceptor = tokio_rustls::TlsAcceptor::from(config);
+     loop {
+-        let tcp = match listener.accept().await {
+-            Ok((tcp, _)) => tcp,
++        let (tcp, peer) = match listener.accept().await {
++            Ok(pair) => pair,
+             Err(e) => {
+                 log::warn!("accept: {e}");
+                 tokio::time::sleep(Duration::from_millis(50)).await;
+@@ -134,7 +134,7 @@ pub async fn serve(
+         };
+         let _ = tcp.set_nodelay(true);
+         let acceptor = acceptor.clone();
+-        let app = app.clone();
++        let app = app.clone().layer(axum::Extension(peer.ip()));
+         tokio::spawn(async move {
+             // A client that never finishes the handshake doesn't hold the task forever.
+             let stream =
+diff --git a/web/src/client/main.ts b/web/src/client/main.ts
+index cfea615..3ea68c0 100644
+--- a/web/src/client/main.ts
++++ b/web/src/client/main.ts
+@@ -161,12 +161,13 @@ function main() {
+ 				statusEl.style.display = 'none';
+ 				break;
+ 			case 'status':
+-				if (m.s === 'closed') {
++				if (m.s === 'closed' || m.s === 'ended') {
+ 					app.desk.w = 0;
+ 					touchKeyboard?.update();
+ 					mic.stop();
++					statusEl.dataset.ended = String(m.s === 'ended');
+ 					statusEl.style.display = '';
+-					statusEl.textContent = 'Reconnecting…';
++					statusEl.textContent = m.s === 'ended' ? 'Disconnected by host' : 'Reconnecting…';
+ 				}
+ 				if (m.s === 'open') updateVisibility(true);
+ 				break;
+diff --git a/web/src/protocol.ts b/web/src/protocol.ts
+index a62fe9d..33aaf89 100644
+--- a/web/src/protocol.ts
++++ b/web/src/protocol.ts
+@@ -125,7 +125,7 @@ export interface Stats {
+ /** Worker -> page. Server messages other than ping and close are forwarded as is. */
+ export type FromWorker =
+ 	| { t: 'frames'; parts: StripeFrame[] }
+-	| { t: 'status'; s: 'open' | 'closed' }
++	| { t: 'status'; s: 'open' | 'closed' | 'ended' }
+ 	| { t: 'cursor'; buf: ArrayBuffer }
+ 	| { t: 'clipImage'; buf: ArrayBuffer }
+ 	| { t: 'log'; s: string }
+diff --git a/web/src/worker.ts b/web/src/worker.ts
+index 83dc43f..5065850 100644
+--- a/web/src/worker.ts
++++ b/web/src/worker.ts
+@@ -89,10 +89,11 @@ function connect() {
+ 		send(cmd.video(wantVideo));
+ 		send(cmd.audio(wantAudio));
+ 	});
+-	sock.addEventListener('close', () => {
+-		post({ t: 'status', s: 'closed' });
++	sock.addEventListener('close', (event) => {
++		const ended = event.code === 4001;
++		post({ t: 'status', s: ended ? 'ended' : 'closed' });
+ 		resetDecoder();
+-		setTimeout(connect, 1000);
++		if (!ended) setTimeout(connect, 1000);
+ 	});
+ 	sock.addEventListener('message', (e: MessageEvent<string | ArrayBuffer>) => {
+ 		if (typeof e.data === 'string') return onText(e.data);

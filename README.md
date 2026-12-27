@@ -2,9 +2,13 @@
 
 Open `Voxl.app` in Finder or Spotlight. The app includes the server and opens remote desktops in a WebKit window. It needs no runtime installs. The local build targets Apple silicon on macOS 14 or newer and is ad hoc signed, not notarized.
 
-In **Voxl → Settings**, turn on **Start at login** to start Voxl in the menu bar without opening a window or showing a Dock icon. Choose **Open Voxl** from the menu bar to show both. If prompted, approve Voxl in **System Settings → General → Login Items & Extensions**. To also share your screen, choose an address, control mode and password setting, then turn on **Start sharing at login**. Grant the required permissions by starting a session manually first. Voxl only starts sharing automatically on a login launch, never on a manual launch. It won’t switch to a different address if the saved one is unavailable. Use a stable LAN or VPN address so viewers can reconnect after a reboot.
+In **Voxl → Settings**, turn on **Start at login** to start Voxl in the menu bar without opening a window or showing a Dock icon. To show both, click the menu bar icon and then the gear next to **Screen Sharing**. If prompted, approve Voxl in **System Settings → General → Login Items & Extensions**. To also share your screen, choose an address, control mode and password setting, then turn on **Start sharing at login**. Grant the required permissions by starting a session manually first. Voxl only starts sharing automatically on a login launch, never on a manual launch. It won’t switch to a different address if the saved one is unavailable. Use a stable LAN or VPN address so viewers can reconnect after a reboot.
 
-Use the overlapping rectangles in the menu bar to reopen Voxl, stop sharing, or quit. The icon fills in while sharing. Closing the main window keeps sharing active. Choose **Stop Sharing** or **Quit Voxl** in the menu bar to end the session.
+Click the screen-and-person icon in the menu bar and turn on **Screen Sharing** to share with your saved settings. The icon turns indigo while sharing. Click the gear to change settings or turn off **Screen Sharing** to stop. Right-click **Screen Sharing** to disconnect a client by IP address. That client can reconnect while sharing is on.
+
+Under **Connections**, switch a computer on to connect or off to disconnect. Click an active viewer to show it, or right-click for keyboard and full-screen controls.
+
+Closing the main window leaves sessions running. Right-click the icon for **Settings** or **Quit**, plus **Stop Sharing** while sharing is on. Stop sharing to disconnect all incoming clients and prevent new connections.
 
 ## Share this Mac
 
@@ -40,7 +44,7 @@ brew install rust x264 opus pkgconf esbuild
 open Voxl.app
 ```
 
-The script pins [tembo/voxl](https://github.com/tembo/voxl) in `.build/voxl`. It applies `scrolling.patch` for the Retina bitrate settings and `display-recovery.patch` for virtual display changes. It links x264 and Opus statically and signs the app locally. Upstream Voxl is MIT licensed. The bundled x264 makes distribution subject to the GPL. See `Voxl.app/Contents/Resources` for licenses.
+The script pins [tembo/voxl](https://github.com/tembo/voxl) in `.build/voxl`. It applies `scrolling.patch` for the Retina bitrate settings, `display-recovery.patch` for virtual display changes and `clients.patch` for client tracking and disconnects. It links x264 and Opus statically and signs the app locally. Upstream Voxl is MIT licensed. The bundled x264 makes distribution subject to the GPL. See `Voxl.app/Contents/Resources` for licenses.
 
 Run the checks after building:
 

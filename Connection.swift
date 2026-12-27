@@ -1,9 +1,11 @@
 import CryptoKit
 import Foundation
 
-struct Connection {
+struct Connection: Equatable {
     let url: URL
     let pin: String?
+
+    let address: String
 
     init?(_ input: String) {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -21,8 +23,9 @@ struct Connection {
         } else {
             pin = nil
         }
-        guard let url = parts.url else { return nil }
+        guard let url = parts.url, let host = url.host else { return nil }
         self.url = url
+        self.address = "\(host):\(url.port ?? (url.scheme == "https" ? 443 : 80))"
     }
 
     static func fingerprint(_ der: Data) -> String {

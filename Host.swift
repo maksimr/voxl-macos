@@ -1,4 +1,5 @@
 import AppKit
+import Network
 import ServiceManagement
 import SystemConfiguration
 
@@ -15,6 +16,7 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var fingerprint: String?
     @Published private(set) var magicDNSName: String?
     @Published private(set) var message = ""
+    @Published private(set) var clients: [UInt64: String] = [:]
     private var server: Process?
 
     override init() {
@@ -62,6 +64,8 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         refreshNetworks()
         start()
     }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillUnhide(_ notification: Notification) {
         if NSApp.activationPolicy() == .accessory { NSApp.setActivationPolicy(.regular) }
@@ -183,6 +187,7 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
             do {
                 for try await line in log.fileHandleForReading.bytes.lines {
                     guard server === process else { return }
+                    if line.hasPrefix("voxl-client ") { updateClient(line); continue }
                     if line.contains("Address already in use") { failure = "Port 6901 is in use. Stop the other server and try again." }
                     if line.contains("Accessibility permission is missing") { needsAccess = true }
                     if line.contains("Screen Recording permission is missing") {
@@ -204,9 +209,24 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    func updateClient(_ line: String) {
+        let fields = line.split(separator: " ")
+        guard fields.count == 3, fields[0] == "voxl-client", let id = UInt64(fields[1]) else { return }
+        let peer = String(fields[2])
+        if peer == "-" { clients[id] = nil }
+        else if IPv4Address(peer) != nil { clients[id] = peer }
+    }
+
+    func disconnect(_ id: UInt64) {
+        guard clients[id] != nil, let pipe = server?.standardInput as? Pipe else { return }
+        do { try pipe.fileHandleForWriting.write(contentsOf: Data("\(id)\n".utf8)) }
+        catch { NSAlert(error: error).runModal() }
+    }
+
     func stop() {
         if let server, server.isRunning { server.terminate() }
         server = nil
+        clients.removeAll()
         running = false
         fingerprint = nil
         magicDNSName = nil

@@ -21,6 +21,10 @@ struct SavedLinksTests {
         assert(SavedLinks.device(for: "macbookair2.local:6901")?.name == "MacBook Air")
         assert(SavedLinks.device(for: "work-MacStudio-2.local:6901")?.name == "Mac Studio")
         assert(SavedLinks.device(for: "laptop.local:6901")?.name == "Laptop")
+        for (host, icon) in [("mac-mini", "macmini"), ("mac-studio", "macstudio"), ("macbook-air", "macbook"),
+                             ("desktop", "desktopcomputer"), ("server", "server.rack"), ("cloud", "cloud")] {
+            assert(SavedLinks.device(for: "\(host).local:6901")?.icon == icon)
+        }
         assert(SavedLinks.device(for: "192.168.1.3:6901") == nil)
         assert(SavedLinks.device(for: "office.mac-mini.example:6901") == nil)
         assert(SavedLinks.device(for: "macproduction.local:6901") == nil)

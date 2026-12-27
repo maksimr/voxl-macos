@@ -12,7 +12,10 @@ struct KeyboardTests {
         let web = DesktopView(frame: window.contentLayoutRect)
         var connections: [Bool] = []
         web.onConnected = { connections.append($0) }
+        var ended = false
+        web.onStatus = { _, _, disconnectedByHost in ended = disconnectedByHost }
         window.contentView = web
+        app.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(web)
         web.loadHTMLString("""
@@ -49,6 +52,12 @@ struct KeyboardTests {
                 _ = try await web.evaluateJavaScript("document.getElementById('status').style.display = 'none'")
                 await expectCapture(true)
                 assert(connections == [false])
+                web.sendShortcuts = false
+                web.setCapture(true)
+                assert(!web.capturing)
+                web.sendShortcuts = true
+                web.setCapture(true)
+                await expectCapture(true)
                 key(kVK_Space, " ", .command)
                 let received = try await web.evaluateJavaScript("spotlight") as? Int
                 assert(received == 1)
@@ -70,7 +79,10 @@ struct KeyboardTests {
                 web.onConnected = { connections.append($0) }
                 _ = try await web.evaluateJavaScript("document.getElementById('tools').className = 'read-only'; document.getElementById('status').style.display = 'none'")
                 for _ in 0..<50 where connections.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
-                assert(connections == [false, true] && !web.capturing)
+                assert(connections == [false, true] && !web.capturing && !ended)
+                _ = try await web.evaluateJavaScript("document.getElementById('status').dataset.ended = 'true'")
+                for _ in 0..<50 where !ended { try await Task.sleep(for: .milliseconds(20)) }
+                assert(ended)
                 print("PASS: session readiness, remote Command-Space, local release, refocus, view-only and disconnect")
                 exit(0)
             } catch { fatalError(error.localizedDescription) }

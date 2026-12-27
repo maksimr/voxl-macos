@@ -4,6 +4,8 @@ import WebKit
 
 final class DesktopView: WKWebView {
     var onConnected: ((_ readOnly: Bool) -> Void)?
+    var onStatus: ((_ connected: Bool, _ readOnly: Bool, _ ended: Bool) -> Void)?
+    var sendShortcuts = true { didSet { if !sendShortcuts { setCapture(false) } } }
     private var restoreShortcuts: (() -> Void)?
     var capturing: Bool { restoreShortcuts != nil }
 
@@ -13,6 +15,7 @@ final class DesktopView: WKWebView {
             guard message.frameInfo.isMainFrame, let view = message.webView as? DesktopView,
                   let state = message.body as? [String: Bool] else { return }
             view.setCapture(state["capture"] == true)
+            view.onStatus?(state["connected"] == true, state["readOnly"] == true, state["ended"] == true)
             if state["connected"] == true, let readOnly = state["readOnly"], let notify = view.onConnected {
                 view.onConnected = nil
                 notify(readOnly)
@@ -36,10 +39,11 @@ final class DesktopView: WKWebView {
                     const connected = status.style.display === 'none';
                     const readOnly = tools.classList.contains('read-only');
                     const capture = !!desktop && connected && !readOnly && document.hasFocus();
-                    window.webkit.messageHandlers.desktopFocus.postMessage({connected, readOnly, capture});
+                    const ended = status.dataset.ended === 'true';
+                    window.webkit.messageHandlers.desktopFocus.postMessage({connected, readOnly, capture, ended});
                 }
                 const observer = new MutationObserver(update);
-                observer.observe(status, {attributeFilter: ['style']});
+                observer.observe(status, {attributeFilter: ['style', 'data-ended']});
                 observer.observe(tools, {attributeFilter: ['class']});
                 window.addEventListener('focus', update, true);
                 window.addEventListener('blur', update, true);
@@ -50,7 +54,7 @@ final class DesktopView: WKWebView {
     }
 
     func setCapture(_ requested: Bool) {
-        let enabled = requested && window?.isKeyWindow == true && window?.firstResponder === self && NSApp.isActive
+        let enabled = requested && sendShortcuts && window?.isKeyWindow == true && window?.firstResponder === self && NSApp.isActive
         guard enabled != capturing else { return }
         if enabled {
             // Disabling process switching also blocks trackpad swipes between Spaces.

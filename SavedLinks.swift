@@ -30,16 +30,19 @@ struct SavedLinks {
         let host = address.prefix { $0 != "." && $0 != ":" }.lowercased()
             .replacingOccurrences(of: "_", with: "-")
         let models = [
-            ("mac-?book-?pro|mbp", "MacBook Pro", "macbookpro-14-2021-silver"),
-            ("mac-?book-?air|mba", "MacBook Air", "macbookair-13-2022-silver"),
-            ("mac-?book-?neo", "MacBook Neo", "macbookneo"),
-            ("mac-?book", "MacBook", "macbookpro"),
-            ("mac-?mini", "Mac mini", "macmini-2024"),
+            ("mac-?book-?pro|mbp", "MacBook Pro", "macbook"),
+            ("mac-?book-?air|mba", "MacBook Air", "macbook"),
+            ("mac-?book-?neo", "MacBook Neo", "macbook"),
+            ("mac-?book", "MacBook", "macbook"),
+            ("mac-?mini", "Mac mini", "macmini"),
             ("mac-?studio", "Mac Studio", "macstudio"),
-            ("mac-?pro", "Mac Pro", "macpro-2019"),
-            ("imac-?pro", "iMac Pro", "imacpro-2017"),
-            ("imac", "iMac", "imac"),
-            ("laptop", "Laptop", "macbookpro")
+            ("mac-?pro", "Mac Pro", "desktopcomputer"),
+            ("imac-?pro", "iMac Pro", "desktopcomputer"),
+            ("imac", "iMac", "desktopcomputer"),
+            ("laptop", "Laptop", "macbook"),
+            ("desktop", "Desktop", "desktopcomputer"),
+            ("server", "Server", "server.rack"),
+            ("cloud", "Cloud", "cloud")
         ]
         for (pattern, name, icon) in models {
             if host.range(of: "(^|-)(\(pattern))($|-|[0-9])", options: .regularExpression) != nil {
@@ -50,9 +53,8 @@ struct SavedLinks {
     }
 
     func save(_ link: String, readOnly: Bool) throws -> String {
-        guard let url = Connection(link)?.url, let host = url.host else { throw CocoaError(.fileReadCorruptFile) }
-        let port = url.port ?? (url.scheme == "https" ? 443 : 80)
-        let name = "\(host):\(port) · \(readOnly ? "View only" : "Remote control")"
+        guard let connection = Connection(link) else { throw CocoaError(.fileReadCorruptFile) }
+        let name = "\(connection.address) · \(readOnly ? "View only" : "Remote control")"
         var item = query
         item[kSecAttrAccount as String] = name
         let data = Data(link.utf8)

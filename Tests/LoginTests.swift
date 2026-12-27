@@ -23,6 +23,13 @@ struct LoginTests {
         }
         defaults.set(["address": "127.0.0.1", "control": true], forKey: "lastSharing")
         let host = Host()
+        host.updateClient("voxl-client 1 100.64.0.1")
+        host.updateClient("voxl-client 2 100.64.0.1")
+        host.updateClient("voxl-client 3 invalid")
+        host.updateClient("voxl-client 1 -")
+        assert(host.clients == [2: "100.64.0.1"])
+        host.stop()
+        assert(host.clients.isEmpty)
         assert(host.requiresPassword)
         assert(host.qualityArguments == ["--max-capture-pixels=8294400", "--min-kbps=24000", "--max-kbps=80000",
                                          "--crf=16", "--paintover-crf=10", "--framerate=60", "--virtual-retina=true"])

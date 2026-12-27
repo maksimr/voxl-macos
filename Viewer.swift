@@ -1,11 +1,22 @@
 import AppKit
+import Observation
 import WebKit
 
 @MainActor
+@Observable
 final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
+    enum Status: String {
+        case connecting = "Connecting…"
+        case connected = "Connected"
+        case reconnecting = "Reconnecting…"
+    }
+    private(set) var status: Status = .connecting
+    private(set) var readOnly = true
+    var sendShortcuts = true { didSet { web?.sendShortcuts = sendShortcuts } }
+    var onClose: (() -> Void)?
     private let window: NSWindow
     private weak var web: DesktopView?
-    private let connection: Connection
+    let connection: Connection
     private var pin: String?
     private var credentials: URLCredential?
 
@@ -18,6 +29,14 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
         let web = DesktopView(frame: window.contentLayoutRect)
         self.web = web
         super.init()
+        web.onStatus = { [weak self] connected, readOnly, ended in
+            guard let self else { return }
+            if ended { close(); return }
+            if connected {
+                self.readOnly = readOnly
+                status = .connected
+            } else if status == .connected { status = .reconnecting }
+        }
         web.onConnected = { [weak self] readOnly in
             guard let self, let onConnected else { return }
             var address = connection.url.absoluteString
@@ -35,6 +54,8 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
         web.load(URLRequest(url: connection.url))
     }
 
+    func show() { window.makeKeyAndOrderFront(nil) }
+    func toggleFullScreen() { window.toggleFullScreen(nil) }
     func close() { window.close() }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -42,7 +63,7 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        web?.setCapture(false)
+        close()
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -50,11 +71,14 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .abort) }
         web?.setCapture(false)
         credentials = nil
+        web?.onStatus = nil
         web?.onConnected = nil
         web?.stopLoading()
         window.contentView = nil
+        onClose?()
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -100,12 +124,16 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
             prompt.addButton(withTitle: "Connect")
             prompt.addButton(withTitle: "Cancel")
             prompt.window.initialFirstResponder = password
-            guard prompt.runModal() == .alertFirstButtonReturn else {
-                completionHandler(.cancelAuthenticationChallenge, nil)
-                return close()
+            prompt.beginSheetModal(for: window) { [weak self] response in
+                guard let self, response == .alertFirstButtonReturn else {
+                    completionHandler(.cancelAuthenticationChallenge, nil)
+                    if response != .abort { self?.close() }
+                    return
+                }
+                self.credentials = URLCredential(user: "voxl", password: password.stringValue, persistence: .forSession)
+                completionHandler(.useCredential, self.credentials)
             }
-            credentials = URLCredential(user: "voxl", password: password.stringValue, persistence: .forSession)
-            return completionHandler(.useCredential, credentials)
+            return
         }
         completionHandler(.performDefaultHandling, nil)
     }
@@ -115,6 +143,8 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
         let alert = NSAlert()
         alert.messageText = "Couldn’t connect to \(connection.url.host ?? "the host")"
         alert.informativeText = error.localizedDescription + " Check the address and make sure the host is sharing."
-        alert.beginSheetModal(for: window) { [weak self] _ in self?.close() }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response != .abort { self?.close() }
+        }
     }
 }

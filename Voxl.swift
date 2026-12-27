@@ -6,38 +6,28 @@ import UniformTypeIdentifiers
 struct Voxl: App {
     @NSApplicationDelegateAdaptor(Host.self) private var host
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    @StateObject private var menu = MenuBar()
 
     var body: some Scene {
         Window("Voxl", id: "voxl") {
-            Dashboard(host: host)
+            Dashboard(host: host, menu: menu)
         }
         .defaultSize(width: 800, height: 500)
         .windowResizability(.contentMinSize)
 
-        Settings { LoginSettings(host: host) }
-
-        MenuBarExtra {
-            Button("Open Voxl") {
-                openWindow(id: "voxl")
-                NSApp.activate(ignoringOtherApps: true)
-            }
-            if host.running {
-                Button("Stop Sharing") { host.stop() }
-            }
-            Divider()
-            Button("Quit Voxl") { NSApp.terminate(nil) }
-                .keyboardShortcut("q")
-        } label: {
-            Label(host.running ? "Voxl is sharing" : "Voxl",
-                  systemImage: host.running ? "rectangle.on.rectangle.fill" : "rectangle.on.rectangle")
+        .onChange(of: host.running, initial: true) {
+            menu.update(host: host, openWindow: openWindow, openSettings: openSettings)
         }
+
+        Settings { LoginSettings(host: host) }
     }
 }
 
 // Use the property wrapper, since Command Line Tools don't ship the SwiftUI State macro.
 private typealias ViewState<Value> = SwiftUI.State<Value>
 
-private enum Page: String {
+enum Page: String {
     case all = "All Connections"
     case sharing = "Share This Mac"
 }
@@ -56,19 +46,44 @@ private struct ComputerIcon: View {
     }
 }
 
+struct ComputerLabel: View {
+    let address: String
+    let iconSize: CGFloat
+    var connected = false
+    var menuDetail: String?
+
+    var body: some View {
+        let device = SavedLinks.device(for: address)
+        HStack(spacing: 14) {
+            Image(systemName: device?.icon ?? "globe")
+                .font(.system(size: iconSize / 2))
+                .foregroundStyle(connected ? Color.indigo : Color.primary)
+                .frame(width: iconSize, height: iconSize)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(menuDetail == nil ? device?.name ?? address : address)
+                    .font(.headline).lineLimit(1).truncationMode(.middle)
+                if menuDetail != nil || device != nil {
+                    Text(menuDetail ?? address).lineLimit(1).truncationMode(.middle)
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            .help(address)
+        }
+    }
+}
+
 struct Dashboard: View {
     @ObservedObject var host: Host
-    private let savedLinks = SavedLinks()
-    @ViewState private var savedNames: [String] = []
-    @ViewState private var page: Page = .all
+    @ObservedObject var menu: MenuBar
     @ViewState private var adding = false
     @ViewState private var link = ""
-    @ViewState private var viewer: Viewer?
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $page) {
+            List(selection: $menu.page) {
                 Section("Connections") {
                     Label(Page.all.rawValue, systemImage: "desktopcomputer").tag(Page.all)
                 }
@@ -85,14 +100,14 @@ struct Dashboard: View {
             .navigationSplitViewColumnWidth(min: 190, ideal: 205, max: 260)
         } detail: {
             Group {
-                if page == .sharing {
+                if menu.page == .sharing {
                     Sharing(host: host)
                 } else {
                     connections
                 }
             }
             .frame(minWidth: 450, minHeight: 380)
-            .navigationTitle(page.rawValue)
+            .navigationTitle(menu.page.rawValue)
             .toolbar {
                 Button("New Connection…", systemImage: "plus") { adding = true }
                     .keyboardShortcut("n")
@@ -102,35 +117,19 @@ struct Dashboard: View {
         .sheet(isPresented: $adding, onDismiss: { link = "" }) { newConnection }
         .onAppear {
             host.refreshNetworks()
-            do { savedNames = try savedLinks.names() }
-            catch { NSAlert(error: error).runModal() }
+            menu.reload()
         }
         .onChange(of: phase) { _, value in if value == .active { host.refreshNetworks() } }
-        .onDisappear { viewer?.close() }
     }
 
     private var connections: some View {
-        List(savedNames, id: \.self) { name in
-            let details = SavedLinks.details(name)
-            let device = SavedLinks.device(for: details.address)
+        List(menu.savedNames, id: \.self) { name in
+            let address = SavedLinks.details(name).address
+            let connected = menu.viewers.contains { $0.connection.address == address && $0.status == .connected }
             HStack(spacing: 14) {
-                ComputerIcon(icon: device?.icon ?? "studio-display").frame(width: 56, height: 56)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(device?.name ?? details.address).font(.headline).lineLimit(1).truncationMode(.middle)
-                    HStack(spacing: 6) {
-                        if device != nil {
-                            Text(details.address).lineLimit(1).truncationMode(.middle)
-                            Text("·")
-                        }
-                        Label(details.readOnly ? "View Only" : "Remote Control",
-                              systemImage: details.readOnly ? "eye" : "cursorarrow").fixedSize()
-                    }
-                    .font(.subheadline).foregroundStyle(.secondary)
-                }
-                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-                .help(details.address)
+                ComputerLabel(address: address, iconSize: 56, connected: connected)
                 Spacer()
-                Button("Connect") { reconnect(name) }
+                Button("Connect") { menu.reconnect(name) }
                     .fixedSize()
                     .accessibilityLabel("Connect to \(name)")
                 Menu {
@@ -145,7 +144,7 @@ struct Dashboard: View {
         }
         .listStyle(.inset)
         .overlay {
-            if savedNames.isEmpty {
+            if menu.savedNames.isEmpty {
                 VStack(spacing: 10) {
                     ZStack(alignment: .bottomTrailing) {
                         ComputerIcon().frame(width: 152, height: 152).padding(.trailing, 52)
@@ -188,21 +187,7 @@ struct Dashboard: View {
         let input = link.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let connection = Connection(input) else { return }
         adding = false
-        viewer?.close()
-        viewer = Viewer(connection) { readOnly, address in
-            do {
-                let name = try savedLinks.save(address, readOnly: readOnly)
-                if !savedNames.contains(name) { savedNames.append(name); savedNames.sort() }
-            } catch { NSAlert(error: error).runModal() }
-        }
-    }
-
-    private func reconnect(_ name: String) {
-        do {
-            let connection = try savedLinks.load(name)
-            viewer?.close()
-            viewer = Viewer(connection)
-        } catch { NSAlert(error: error).runModal() }
+        menu.connect(connection)
     }
 
     private func forget(_ name: String) {
@@ -212,10 +197,7 @@ struct Dashboard: View {
         prompt.addButton(withTitle: "Forget").hasDestructiveAction = true
         prompt.addButton(withTitle: "Cancel")
         guard prompt.runModal() == .alertFirstButtonReturn else { return }
-        do {
-            try savedLinks.forget(name)
-            savedNames.removeAll { $0 == name }
-        } catch { NSAlert(error: error).runModal() }
+        menu.forget(name)
     }
 }
 
