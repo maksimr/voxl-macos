@@ -3,6 +3,8 @@
 import re
 import subprocess
 
+from version import latest_tag
+
 
 def release_notes(messages):
     r"""
@@ -34,10 +36,7 @@ def release_notes(messages):
 
 
 if __name__ == '__main__':
-    previous = subprocess.run(
-        ['git', 'describe', '--tags', '--first-parent', '--abbrev=0', 'HEAD^'],
-        capture_output=True, text=True,
-    ).stdout.strip()
+    previous = latest_tag(skip_head=True)
     revisions = f'refs/tags/{previous}..HEAD' if previous else 'HEAD'
     log = subprocess.check_output(
         ['git', 'log', '--reverse', '--no-merges', '-z', '--format=%B', revisions, '--'],

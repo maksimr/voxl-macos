@@ -3,7 +3,7 @@ name: Test and package
 on:
   push:
     branches: [main]
-    tags: ['**']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
 
@@ -20,7 +20,12 @@ jobs:
           fetch-depth: 0
           submodules: true
           persist-credentials: false
-      - run: python3 -B -m doctest scripts/release-notes.py
+      - name: Validate release tag and name the disk image
+        if: github.job == 'release'
+        run: |
+          version=$(python3 scripts/version.py)
+          echo "DMG=Voxl-$version.dmg" >> "$GITHUB_ENV"
+      - run: python3 -B -m doctest scripts/version.py scripts/release-notes.py
       - run: make test
       - run: brew install x264 opus pkgconf esbuild
       - run: make build
@@ -33,18 +38,18 @@ jobs:
         run: |
           ditto Voxl.app "$RUNNER_TEMP/dmg/Voxl.app"
           ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
-          hdiutil create -volname Voxl -srcfolder "$RUNNER_TEMP/dmg" -format UDZO Voxl.dmg
-          hdiutil verify Voxl.dmg
+          hdiutil create -volname Voxl -srcfolder "$RUNNER_TEMP/dmg" -format UDZO "$DMG"
+          hdiutil verify "$DMG"
       - name: Publish to GitHub Releases
         if: github.job == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null; then
-            gh release upload "$GITHUB_REF_NAME" Voxl.dmg
+            gh release upload "$GITHUB_REF_NAME" "$DMG"
           else
             python3 scripts/release-notes.py > "$RUNNER_TEMP/notes.md"
-            gh release create "$GITHUB_REF_NAME" Voxl.dmg --verify-tag --notes-file "$RUNNER_TEMP/notes.md"
+            gh release create "$GITHUB_REF_NAME" "$DMG" --verify-tag --notes-file "$RUNNER_TEMP/notes.md"
           fi
 
   release:

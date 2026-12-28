@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+version=$(python3 scripts/version.py)
 revision=$(git rev-parse :HostHelper/voxl)
 if [[ ! -e HostHelper/voxl/.git || $(git -C HostHelper/voxl rev-parse HEAD) != "$revision" ]]; then
     echo "Run 'make init' to check out the pinned Voxl submodule." >&2
@@ -28,6 +29,8 @@ res=$app/Resources
 host=$app/Helpers/voxl-host
 mkdir -p "$bin" "$res" "$app/Helpers"
 cp Resources/Info.plist "$app/"
+plutil -insert CFBundleShortVersionString -string "$version" "$app/Info.plist"
+plutil -insert CFBundleVersion -string "${GITHUB_RUN_NUMBER:-1}" "$app/Info.plist"
 cp Resources/Voxl.icns "$res/"
 cp "$src/LICENSE" "$res/Voxl-LICENSE.txt"
 cp "$src/web/inter-LICENSE.txt" "$res/"

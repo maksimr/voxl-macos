@@ -62,9 +62,20 @@ By default, ad hoc signing ties macOS permissions to the exact build. To keep Sc
 
 ## Download Voxl
 
-Download `Voxl.dmg` from [GitHub Releases](https://github.com/maksimr/voxl-macos/releases). Open the disk image and drag `Voxl.app` to **Applications**.
+Download the versioned disk image, for example `Voxl-0.1.0.dmg`, from [GitHub Releases](https://github.com/maksimr/voxl-macos/releases). Open the disk image and drag `Voxl.app` to **Applications**.
 
 The GitHub build is ad hoc signed and not notarized. If macOS blocks the first launch, go to **System Settings → Privacy & Security** and choose **Open Anyway** only if you trust the build.
+
+## Publish a release
+
+Choose a stable version and push an annotated tag on the commit to release:
+
+```sh
+git tag -a v0.1.0 -m "Voxl 0.1.0"
+git push origin v0.1.0
+```
+
+GitHub Actions tests the tagged commit and publishes `Voxl-0.1.0.dmg` with release notes. The app version comes from the tag without the `v`, and its build number is the workflow run number. Local builds use the nearest stable tag on the first-parent history, or `0.0.0` before the first release, with build number `1`.
 
 ## Build locally
 

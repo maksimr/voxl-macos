@@ -30,7 +30,7 @@ character so the remote Mac can distinguish Command-S from Command-Shift-S.
 
 Release notes use the subjects of `feat`, `fix` and `perf` commits, without the prefix. Write them for users. Mark incompatible changes with `!` before the colon and a one-line `BREAKING CHANGE: ...` footer explaining how to upgrade. Use `build`, `ci`, `docs`, `refactor`, `style`, `test` or `chore` for internal work.
 
-Run `python3 scripts/release-notes.py` to preview the notes for HEAD. A new tag publishes changes since the preceding tag on the first-parent history, or all changes for the first release.
+Run `python3 scripts/release-notes.py` to preview the notes for HEAD. Only stable `vMAJOR.MINOR.PATCH` tags publish releases. `scripts/version.py` finds the preceding stable tag on the first-parent history for the notes, or includes all changes for the first release. The build sets the app version from Git before signing. Do not bump versions in `Resources/Info.plist`.
 
 ## Changing the host
 
