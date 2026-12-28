@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 identity=$(git config --local --get voxl.signingIdentity || test "$?" -eq 1)
 if [[ -z $identity ]]; then

@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 revision=aaa3e6d0dd1278df84344fec243ee58e3c841ead
 src=.build/voxl
@@ -39,4 +39,4 @@ if otool -L "$host" | tail -n +2 | grep -vE '^[[:space:]]+/(System/|usr/lib/)'; 
     echo "Expected a standalone host. Check the static libraries for x264 and Opus." >&2
     exit 1
 fi
-./sign.sh
+./scripts/sign.sh
