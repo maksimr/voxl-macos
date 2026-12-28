@@ -8,7 +8,7 @@ final class MenuBar: NSObject, ObservableObject {
     @Published var adding = false
     @Published private(set) var savedNames: [String] = []
     @Published private(set) var viewers: [Viewer] = []
-    private let links = SavedLinks()
+    fileprivate let links = SavedLinks()
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private weak var host: Host?
@@ -176,6 +176,7 @@ private struct ConnectionsPanel: View {
                     }
                     .toggleStyle(.switch).modifier(ItemHighlight()).help("Connect to \(address)")
                     .contextMenu {
+                        CopyLinkButton(title: "Copy Link") { try menu.links.load(name).link() }
                         Button("Forget Connection…", role: .destructive) { menu.forget(name) }
                     }
                 }
@@ -203,7 +204,7 @@ private struct ConnectionsPanel: View {
         .modifier(ItemHighlight())
         .contextMenu {
             if let link = host.link {
-                CopyLinkButton(url: link.url(for: host.address), title: "Copy Link")
+                CopyLinkButton(title: "Copy Link") { link.url(for: host.address) }
             }
             Button("Sharing Settings…", systemImage: "gearshape") { menu.showSettings(.sharing) }
             if !host.clients.isEmpty { Divider() }
@@ -259,6 +260,7 @@ private struct OutgoingRow: View {
             }
             .help("Show viewer")
             .contextMenu {
+                CopyLinkButton(title: "Copy Link") { viewer.link }
                 Toggle("Send Keyboard Shortcuts", isOn: $viewer.sendShortcuts).disabled(viewer.readOnly)
                 Button("Toggle Full Screen") { show(); viewer.toggleFullScreen() }
             }

@@ -37,6 +37,11 @@ struct Connection: Equatable {
         self.address = "\(host):\(url.port ?? (url.scheme == "https" ? 443 : 80))"
     }
 
+    func link(trustedPin: String? = nil) -> String {
+        guard let hash = pin ?? trustedPin else { return url.absoluteString }
+        return url.absoluteString + "#sha256=\(hash)"
+    }
+
     static func fingerprint(_ der: Data) -> String {
         SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
     }

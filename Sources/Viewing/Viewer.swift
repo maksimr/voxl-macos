@@ -18,6 +18,7 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private weak var web: DesktopView?
     let connection: Connection
     private var pin: String?
+    var link: String { connection.link(trustedPin: pin) }
 
     init(_ connection: Connection, onConnected: ((_ readOnly: Bool, _ address: String) -> Void)? = nil) {
         self.connection = connection
@@ -38,9 +39,7 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
         }
         web.onConnected = { [weak self] readOnly in
             guard let self, let onConnected else { return }
-            var address = connection.url.absoluteString
-            if let pin = self.pin { address += "#sha256=\(pin)" }
-            onConnected(readOnly, address)
+            onConnected(readOnly, self.link)
         }
         web.navigationDelegate = self
         window.isReleasedWhenClosed = false

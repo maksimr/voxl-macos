@@ -45,13 +45,16 @@ enum SettingsTab: String, CaseIterable {
 }
 
 struct CopyLinkButton: View {
-    let url: String
     var title = "Copy"
+    let url: () throws -> String
 
     var body: some View {
         Button(title, systemImage: "link") {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(url, forType: .string)
+            do {
+                let link = try url()
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(link, forType: .string)
+            } catch { NSAlert(error: error).runModal() }
         }
         .help("Copy private sharing link")
     }
@@ -100,9 +103,9 @@ private struct Sharing: View {
                                   : "Anyone with the link can see your screen and hear system audio while you share.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let link = host.link {
-                    LabeledContent(host.address) { CopyLinkButton(url: link.url(for: host.address)) }
+                    LabeledContent(host.address) { CopyLinkButton { link.url(for: host.address) } }
                     if let name = host.magicDNSName {
-                        LabeledContent("Tailscale MagicDNS: \(name)") { CopyLinkButton(url: link.url(for: name)) }
+                        LabeledContent("Tailscale MagicDNS: \(name)") { CopyLinkButton { link.url(for: name) } }
                     }
                     Text("Verify this SHA-256 fingerprint in the browser:\n\(link.fingerprint)")
                         .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
