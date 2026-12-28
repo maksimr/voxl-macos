@@ -13,7 +13,18 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var link: SharingLink?
     @Published private(set) var magicDNSName: String?
     @Published private(set) var message = ""
-    @Published private(set) var clients: [UInt64: String] = [:]
+    @Published private(set) var clients: [UInt64: String] = [:] {
+        didSet {
+            guard clients.isEmpty != oldValue.isEmpty else { return }
+            if clients.isEmpty {
+                if let activity = displayActivity { ProcessInfo.processInfo.endActivity(activity) }
+                displayActivity = nil
+            } else {
+                displayActivity = ProcessInfo.processInfo.beginActivity(options: .idleDisplaySleepDisabled, reason: "Voxl screen sharing")
+            }
+        }
+    }
+    private(set) var displayActivity: NSObjectProtocol?
     var openSettings: (() -> Void)?
     private var server: Process?
 

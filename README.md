@@ -28,9 +28,11 @@ Voxl stores a random token for each address and access mode in an owner-only fil
 
 After upgrading from Keychain-based sharing, password access or open access, send viewers the new link once. Voxl leaves old host tokens in Keychain but no longer reads them. Voxl no longer accepts the old password or allows access with just the address.
 
-Voxl captures the current macOS display. If you start sharing while Apple Screen Sharing is using a temporary virtual display, disconnecting Apple Screen Sharing removes that display and can stop Voxl. Use **Standard** instead of **High Performance** in Apple Screen Sharing to avoid this.
+With sharing on, Voxl listens for connections while the display sleeps. The first authenticated viewer wakes the display and starts capture. Voxl keeps the display awake until the last viewer disconnects, then stops capture and lets the display sleep normally. The Mac itself must stay reachable. Waking a locked Mac does not unlock it.
 
-Keep the display awake. Use a trusted network or VPN, not a public port forward. Voxl doesn't provide a relay.
+If Apple Screen Sharing removes a temporary display during a session, disconnect and reconnect to Voxl to use the current display. Choose **Standard** instead of **High Performance** in Apple Screen Sharing to avoid the display change.
+
+Use a trusted network or VPN, not a public port forward. Voxl doesn't provide a relay.
 
 ## Connect
 
@@ -66,7 +68,7 @@ brew install rust x264 opus pkgconf esbuild
 open Voxl.app
 ```
 
-The script pins [tembo/voxl](https://github.com/tembo/voxl) in `.build/voxl`. It applies `scrolling.patch` for the Retina bitrate settings and `clients.patch` for client tracking and disconnects. It links x264 and Opus statically and signs the app locally. Upstream Voxl is MIT licensed. The bundled x264 makes distribution subject to the GPL. See `Voxl.app/Contents/Resources` for licenses.
+The script pins [tembo/voxl](https://github.com/tembo/voxl) in `.build/voxl`. It applies `scrolling.patch` for the Retina bitrate settings, `clients.patch` for client tracking and disconnects, and `on-demand.patch` for the macOS capture lifecycle. It links x264 and Opus statically and signs the app locally. Upstream Voxl is MIT licensed. The bundled x264 makes distribution subject to the GPL. See `Voxl.app/Contents/Resources` for licenses.
 
 Run the checks after building:
 

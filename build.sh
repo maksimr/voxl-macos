@@ -10,7 +10,7 @@ if [[ ! -d $src/.git ]]; then
     git -C "$src" checkout -q --detach FETCH_HEAD
 fi
 [[ $(git -C "$src" rev-parse HEAD) == "$revision" ]] || { echo "Wrong Voxl revision in $src" >&2; exit 1; }
-for patch in scrolling.patch clients.patch; do
+for patch in scrolling.patch clients.patch on-demand.patch; do
     if ! git -C "$src" apply --reverse --check --quiet "$PWD/$patch"; then
         git -C "$src" apply "$PWD/$patch"
     fi

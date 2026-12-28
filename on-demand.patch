@@ -1,0 +1,328 @@
+diff --git a/src/hub.rs b/src/hub.rs
+index df9618a..1f66ba4 100644
+--- a/src/hub.rs
++++ b/src/hub.rs
+@@ -332,6 +332,16 @@ impl Hub {
+         self.wake();
+     }
+ 
++    #[cfg(target_os = "macos")]
++    pub fn capture_requested(&self) -> bool {
++        if !self.clients.lock().is_empty() || self.activity.watched() {
++            return true;
++        }
++        let mut snapshots = self.snapshots.lock();
++        snapshots.retain(|tx| !tx.is_closed());
++        !snapshots.is_empty()
++    }
++
+     pub fn video_clients(&self) -> Vec<Arc<Client>> {
+         self.clients
+             .lock()
+@@ -395,3 +405,21 @@ impl Hub {
+         Some(crate::mac::DisplayRequest { id, sender, ready })
+     }
+ }
++
++#[cfg(all(test, target_os = "macos"))]
++#[test]
++fn capture_demand_tracks_viewers_and_pending_snapshots() {
++    let hub = Hub::new();
++    assert!(!hub.capture_requested());
++    let a = hub.add_client(mpsc::unbounded_channel().0);
++    let b = hub.add_client(mpsc::unbounded_channel().0);
++    hub.remove_client(a.id);
++    assert!(hub.capture_requested());
++    hub.remove_client(b.id);
++    assert!(!hub.capture_requested());
++    let (tx, rx) = tokio::sync::oneshot::channel();
++    hub.snapshots.lock().push(tx);
++    assert!(hub.capture_requested());
++    drop(rx);
++    assert!(!hub.capture_requested());
++}
+diff --git a/src/mac/ffi.rs b/src/mac/ffi.rs
+index 48f6b68..e69e0d4 100644
+--- a/src/mac/ffi.rs
++++ b/src/mac/ffi.rs
+@@ -206,6 +206,7 @@ extern "C" {
+ extern "C" {
+     pub fn IOPMAssertionDeclareUserActivity(name: CFStringRef, user_type: u32, id: *mut u32)
+         -> i32;
++    pub fn IOPMAssertionRelease(id: u32) -> i32;
+ }
+ /// A user in front of the Mac (`kIOPMUserActiveRemote` doesn't turn the display on).
+ pub const kIOPMUserActiveLocal: u32 = 0;
+diff --git a/src/mac/input.rs b/src/mac/input.rs
+index 3f22021..9fd7f51 100644
+--- a/src/mac/input.rs
++++ b/src/mac/input.rs
+@@ -485,7 +485,9 @@ pub fn spawn(
+         .spawn(move || {
+             while let Ok(first) = rx.recv() {
+                 // The lock screen doesn't take a typed password until the display is awake.
+-                super::wake_display();
++                if !matches!(first, InputEvent::ReleaseAll | InputEvent::Shutdown | InputEvent::DisplayBarrier(_)) {
++                    super::wake_display();
++                }
+                 let mut pending_move: Option<(i32, i32)> = None;
+                 let handle =
+                     |inj: &mut Injector, ev: InputEvent, pm: &mut Option<(i32, i32)>| match ev {
+diff --git a/src/mac/mod.rs b/src/mac/mod.rs
+index 3a186ee..fe2d679 100644
+--- a/src/mac/mod.rs
++++ b/src/mac/mod.rs
+@@ -66,7 +66,7 @@ static SETTINGS: Mutex<Settings> = Mutex::new(Settings {
+ 
+ /// Reads the macOS options and checks the privacy permissions voxl needs.
+ pub fn init(a: &HashMap<String, String>) {
+-    let display = awake_display(a.get("display").map(|s| s.as_str()));
++    let display = pick_display(a.get("display").map(|s| s.as_str()));
+     let read_only = crate::truthy(a.get("read-only"), false);
+     let show_cursor = crate::truthy(a.get("show-cursor"), read_only);
+     {
+@@ -129,7 +129,7 @@ pub fn init(a: &HashMap<String, String>) {
+ }
+ 
+ /// `--display` as an index into the active displays (0 = main) or a display ID.
+-fn pick_display(arg: Option<&str>) -> u32 {
++pub fn pick_display(arg: Option<&str>) -> u32 {
+     let ids = active_displays();
+     for (i, id) in ids.iter().enumerate() {
+         let b = unsafe { CGDisplayBounds(*id) };
+@@ -156,35 +156,21 @@ fn pick_display(arg: Option<&str>) -> u32 {
+     }
+ }
+ 
+-/// The display to capture, as `pick_display`, woken first if it's asleep. ScreenCaptureKit
+-/// can't capture a sleeping display, so voxl would exit, and under launchd start and exit
+-/// again until something else woke the display. It's given 30 s, and may come back
+-/// under a new ID, so the display is picked again after each try.
+-fn awake_display(arg: Option<&str>) -> u32 {
+-    let mut display = pick_display(arg);
+-    // Without Screen Recording nothing can be captured, awake or not; init says so.
+-    if !unsafe { CGPreflightScreenCaptureAccess() } {
+-        return display;
+-    }
+-    for _ in 0..30 {
+-        let Err(e) = stream::shareable_display(display) else {
+-            break;
+-        };
+-        log::warn!("{e}; waking the display");
+-        wake_display();
+-        std::thread::sleep(Duration::from_secs(1));
+-        display = pick_display(arg);
++static DISPLAY_WAKE: Mutex<(Option<Instant>, u32)> = Mutex::new((None, 0));
++
++pub fn release_display_wake() {
++    let (_, id) = std::mem::take(&mut *DISPLAY_WAKE.lock());
++    if id != 0 {
++        // The assertion may already have timed out.
++        unsafe { IOPMAssertionRelease(id) };
+     }
+-    display
+ }
+ 
+ /// Declares a local user active, as `caffeinate -u` does: a sleeping display turns on
+ /// (at the lock screen, if it locked) and its idle timer starts again, so it still
+ /// sleeps after the usual idle time (30 s at the lock screen). At most once a second.
+ pub fn wake_display() {
+-    // When it was last called and the assertion it took, which later calls renew.
+-    static LAST: Mutex<(Option<Instant>, u32)> = Mutex::new((None, 0));
+-    let mut last = LAST.lock();
++    let mut last = DISPLAY_WAKE.lock();
+     if last.0.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+         return;
+     }
+diff --git a/src/server.rs b/src/server.rs
+index a807f1b..a3d82ae 100644
+--- a/src/server.rs
++++ b/src/server.rs
+@@ -252,7 +252,12 @@ async fn handle_socket(socket: WebSocket, s: AppState, peer: Option<axum::Extens
+     // A viewer arriving at a dimmed Mac sees its screen, as a local user would.
+     #[cfg(target_os = "macos")]
+     crate::mac::wake_display();
+-    client.send(Out::Text(s.hub.hello()));
++    // The first viewer gets its hello from build() once the display is ready.
++    if s.hub.stripes.lock().is_empty() {
++        s.hub.wake();
++    } else {
++        client.send(Out::Text(s.hub.hello()));
++    }
+     if let Some(c) = s.hub.cursor.lock().clone() {
+         client.send(Out::Bin(c));
+     }
+diff --git a/src/video.rs b/src/video.rs
+index 7639852..41ebc01 100644
+--- a/src/video.rs
++++ b/src/video.rs
+@@ -75,10 +75,13 @@ pub fn spawn(
+     if let Some(s) = &screen {
+         *hub.resize_max.lock() = Some(s.max());
+     }
++    #[cfg(not(target_os = "macos"))]
+     let mut p = build(&cfg, &hub)?;
+     std::thread::Builder::new()
+         .name("capture".into())
+         .spawn(move || loop {
++            #[cfg(target_os = "macos")]
++            let p = capture_on_demand(&cfg, &hub);
+             let Pipeline {
+                 mut cap,
+                 job_tx,
+@@ -94,9 +97,15 @@ pub fn spawn(
+                     log::info!("capture geometry changed: {e}");
+                 } else {
+                     log::error!("capture loop ended: {e}");
++                    #[cfg(not(target_os = "macos"))]
+                     std::process::exit(1);
+                 }
+             }
++            #[cfg(target_os = "macos")]
++            {
++                hub.stripes.lock().clear();
++                *crate::mac::GEOMETRY.lock() = None;
++            }
+             drop(cap);
+             let _ = encode.join();
+             #[cfg(target_os = "macos")]
+@@ -105,10 +114,9 @@ pub fn spawn(
+             if let Some(request) = display_request {
+                 // A resize for the old monitor must not be applied to the new one.
+                 hub.resize_req.lock().take();
+-                p = switch_display(request, &cfg, &hub, &mut screen).unwrap_or_else(|e| {
++                if let Err(e) = switch_display(request, &cfg, &hub, &mut screen) {
+                     log::error!("display switch failed: {e}");
+-                    std::process::exit(1);
+-                });
++                }
+                 continue;
+             }
+             let req = hub.resize_req.lock().take();
+@@ -117,25 +125,58 @@ pub fn spawn(
+                     log::warn!("resize to {w}x{h} failed: {e}");
+                 }
+             }
+-            p = match build(&cfg, &hub) {
+-                Ok(p) => p,
+-                Err(e) => {
+-                    log::error!("video restart failed: {e}");
+-                    std::process::exit(1);
+-                }
+-            };
++            #[cfg(not(target_os = "macos"))]
++            {
++                p = match build(&cfg, &hub) {
++                    Ok(p) => p,
++                    Err(e) => {
++                        log::error!("video restart failed: {e}");
++                        std::process::exit(1);
++                    }
++                };
++            }
+         })
+         .unwrap();
+     Ok(())
+ }
+ 
++#[cfg(target_os = "macos")]
++fn capture_on_demand(cfg: &VideoConfig, hub: &Arc<Hub>) -> Pipeline {
++    loop {
++        let mut idle = false;
++        while !hub.capture_requested() {
++            crate::mac::release_display_wake();
++            wait_any(&[hub.waker.waitable()], -1);
++            hub.drain_wake();
++            idle = true;
++        }
++        crate::mac::wake_display();
++        // Re-select a missing display only between sessions, never under a live viewer.
++        let missing = idle && !crate::mac::active_displays().contains(&crate::mac::display());
++        while hub.capture_requested() {
++            if missing {
++                let id = crate::mac::pick_display(cfg.display.as_deref());
++                if let Err(e) = crate::mac::select_display(id) {
++                    log::warn!("display not ready: {e}");
++                }
++            }
++            // ScreenCaptureKit may not see the display immediately after wake.
++            match build(cfg, hub) {
++                Ok(p) => return p,
++                Err(e) => log::warn!("capture unavailable: {e}; retrying"),
++            }
++            std::thread::sleep(Duration::from_secs(1));
++        }
++    }
++}
++
+ #[cfg(target_os = "macos")]
+ fn switch_display(
+     request: crate::mac::DisplayRequest,
+     cfg: &VideoConfig,
+     hub: &Arc<Hub>,
+     screen: &mut Option<crate::screen::Screen>,
+-) -> Result<Pipeline, String> {
++) -> Result<(), String> {
+     let previous = crate::mac::display();
+     let mut open = |id| {
+         // Best effort: an app-only mode change is undone by macOS when voxl exits.
+@@ -155,19 +196,19 @@ fn switch_display(
+             None
+         };
+         *hub.resize_max.lock() = screen.as_ref().map(|s| s.max());
+-        build(cfg, hub)
++        crate::mac::stream::shareable_display(id).map(|_| ())
+     };
+     let attempt = request
+         .ready
+         .recv_timeout(Duration::from_secs(2))
+         .map_err(|e| e.to_string())
+         .and_then(|_| open(request.id));
+-    let pipeline = attempt.or_else(|e| {
++    let result = attempt.or_else(|e| {
+         log::warn!("display switch: {e}; restoring the previous display");
+         open(previous)
+-    })?;
++    });
+     *hub.input.lock() = Some(request.sender);
+-    Ok(pipeline)
++    result
+ }
+ 
+ fn build(cfg: &VideoConfig, hub: &Arc<Hub>) -> Result<Pipeline, String> {
+@@ -592,6 +633,10 @@ fn capture_loop(
+         }
+         let clients = hub.video_clients();
+         if clients.is_empty() {
++            #[cfg(target_os = "macos")]
++            if !hub.capture_requested() {
++                return Ok(());
++            }
+             if had_clients {
+                 rc = RateCtl::new(cfg.max_kbps as f64, cfg.min_kbps as f64);
+                 hub.target_kbps.store(rc.target as u32, Ordering::Relaxed);
+diff --git a/src/wait.rs b/src/wait.rs
+index 0df46f2..b6b23ad 100644
+--- a/src/wait.rs
++++ b/src/wait.rs
+@@ -95,6 +95,11 @@ impl Default for Activity {
+ }
+ 
+ impl Activity {
++    #[cfg(target_os = "macos")]
++    pub fn watched(&self) -> bool {
++        self.seq.receiver_count() > 0
++    }
++
+     /// A new capture (startup or a resize): everything on screen is new.
+     pub fn reset(&self, width: u32, height: u32) {
+         let mut m = self.map.lock();
+@@ -225,6 +230,8 @@ pub async fn wait(
+     };
+     let deadline = start + timeout;
+     let mut rx = a.seq.subscribe();
++    #[cfg(target_os = "macos")]
++    hub.wake();
+     let timed_out = loop {
+         // Mark the current change seen before looking, so a later one wakes us.
+         rx.borrow_and_update();

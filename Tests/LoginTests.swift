@@ -24,13 +24,19 @@ struct LoginTests {
         let host = Host()
         assert(host.address == "127.0.0.1" && !host.shareOnLaunch)
         assert(host.clipboardArgument == "--enable-clipboard=in")
+        assert(host.displayActivity == nil)
         host.updateClient("voxl-client 1 100.64.0.1")
+        let activity = host.displayActivity
+        assert(activity != nil)
         host.updateClient("voxl-client 2 100.64.0.1")
         host.updateClient("voxl-client 3 invalid")
         host.updateClient("voxl-client 1 -")
-        assert(host.clients == [2: "100.64.0.1"])
+        assert(host.clients == [2: "100.64.0.1"] && host.displayActivity === activity)
+        host.updateClient("voxl-client 2 -")
+        assert(host.displayActivity == nil)
+        host.updateClient("voxl-client 3 100.64.0.1")
         host.stop()
-        assert(host.clients.isEmpty)
+        assert(host.clients.isEmpty && host.displayActivity == nil)
         assert(host.qualityArguments == ["--max-capture-pixels=8294400", "--min-kbps=24000", "--max-kbps=80000",
                                          "--crf=16", "--paintover-crf=10", "--framerate=60"])
         host.highQualityRetina = false
