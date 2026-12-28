@@ -5,6 +5,6 @@ mkdir -p .build
 
 for test in Tests/*Tests.swift; do
     bin=".build/$(basename "$test" .swift)"
-    swiftc -parse-as-library Sources/{Connections,Hosting,Viewing}/*.swift "$test" -o "$bin"
+    swiftc -parse-as-library Sources/{Connections,Hosting,Viewing}/*.swift Sources/App/MenuBarIcon.swift "$test" -o "$bin"
     "$bin"
 done

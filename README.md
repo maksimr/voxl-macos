@@ -6,7 +6,7 @@ Voxl starts without opening a window. Once it’s running, click its Dock icon t
 
 In **Settings → Screen Sharing**, turn on **Start sharing when Voxl opens** to share on every launch, whether you open Voxl yourself or macOS starts it at login. If you previously used **Start sharing at login**, enable the new option to resume automatic sharing. Start a session manually first to grant the required permissions. It won’t switch to a different address if the saved one is unavailable. Use a stable LAN or VPN address so viewers can reconnect after a reboot.
 
-Turn on **Screen Sharing** in the Voxl menu to share with your saved settings. Broadcast waves appear on the menu bar icon in your Mac’s accent color. Turn off **Screen Sharing** to stop. Right-click **Screen Sharing** to disconnect a client by IP address. That client can reconnect while sharing is on.
+Turn on **Screen Sharing** in the Voxl menu to share with your saved settings. The menu bar icon is dim when idle. Its lower blocks light up when sharing, a right-pointing chevron lights up when connected to another Mac, and the whole icon lights up when doing both. Turn off **Screen Sharing** to stop. Right-click **Screen Sharing** to disconnect a client by IP address. That client can reconnect while sharing is on.
 
 Click **+** beside **Connections**, paste the private link and click **Connect**. Voxl saves the link after a successful connection. Switch a saved computer on to connect or off to disconnect.
 

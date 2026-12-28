@@ -13,28 +13,12 @@ final class MenuBar: NSObject, ObservableObject {
     private let popover = NSPopover()
     private weak var host: Host?
 
-    func update(host: Host) {
+    func update(host: Host, icon: MenuBarIcon) {
         self.host = host
         guard let button = item.button else { return }
-        let sharing = host.running
-        let title = sharing ? "Voxl is sharing" : "Voxl"
-        let icon = NSImage(size: NSSize(width: 21, height: 21), flipped: false) { _ in
-            NSColor.labelColor.withAlphaComponent(1).setFill()
-            NSBezierPath(roundedRect: NSRect(x: 3, y: 13, width: 15, height: 5), xRadius: 1, yRadius: 1).fill()
-            NSRect(x: 8, y: 8, width: 5, height: 5).fill()
-            NSBezierPath(roundedRect: NSRect(x: 3, y: 3, width: 5, height: 5), xRadius: 1, yRadius: 1).fill()
-            if sharing {
-                NSColor.controlAccentColor.set()
-                NSBezierPath(ovalIn: NSRect(x: 13, y: 2, width: 6, height: 6)).fill()
-            } else {
-                NSBezierPath(roundedRect: NSRect(x: 13, y: 3, width: 5, height: 5), xRadius: 1, yRadius: 1).fill()
-            }
-            return true
-        }
-        icon.isTemplate = !sharing
-        button.image = icon
-        button.setAccessibilityLabel(title)
-        button.toolTip = title
+        button.image = icon.image
+        button.setAccessibilityLabel(icon.title)
+        button.toolTip = icon.title
         button.target = self
         button.action = #selector(click)
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
