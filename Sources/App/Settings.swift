@@ -1,95 +1,47 @@
 import ServiceManagement
 import SwiftUI
 
-@main
-struct Voxl: App {
-    @NSApplicationDelegateAdaptor(Host.self) private var host
-    @Environment(\.openSettings) private var openSettings
+struct SettingsView: View {
+    @ObservedObject var menu: MenuBar
+    @ObservedObject var host: Host
     @Environment(\.scenePhase) private var phase
-    @StateObject private var menu = MenuBar()
 
-    var body: some Scene {
-        Settings {
-            VStack(spacing: 0) {
-                HStack(spacing: 20) {
-                    ForEach(SettingsTab.allCases, id: \.self) { tab in
-                        Button {
-                            menu.tab = tab
-                        } label: {
-                            VStack(spacing: 3) {
-                                Image(systemName: tab == .general ? "gearshape" : sharingSymbol)
-                                    .font(.title).frame(height: 24).accessibilityHidden(true)
-                                Text(tab.rawValue).font(.subheadline)
-                            }
-                            .foregroundStyle(menu.tab == tab ? Color.primary : Color.secondary)
-                            .contentShape(Rectangle())
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 20) {
+                ForEach(SettingsTab.allCases, id: \.self) { tab in
+                    Button {
+                        menu.tab = tab
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: tab == .general ? "gearshape" : sharingSymbol)
+                                .font(.title).frame(height: 24).accessibilityHidden(true)
+                            Text(tab.rawValue).font(.subheadline)
                         }
-                        .accessibilityAddTraits(menu.tab == tab ? .isSelected : [])
+                        .foregroundStyle(menu.tab == tab ? Color.primary : Color.secondary)
+                        .contentShape(Rectangle())
                     }
-                }
-                .buttonStyle(.plain).padding(.vertical, 8)
-                Divider()
-                switch menu.tab {
-                case .general: LoginSettings()
-                case .sharing: Sharing(host: host).frame(height: 350)
+                    .accessibilityAddTraits(menu.tab == tab ? .isSelected : [])
                 }
             }
-            .navigationTitle(menu.tab.rawValue)
-            .toolbarBackground(.hidden, for: .windowToolbar)
-            .frame(width: 520)
-            .onAppear { host.refreshNetworks() }
-            .onChange(of: phase) { _, value in if value == .active { host.refreshNetworks() } }
-        }
-        .onChange(of: host.running, initial: true) {
-            host.openSettings = { [openSettings] in openSettings() }
-            menu.update(host: host)
-        }
-        .commands {
-            CommandGroup(replacing: .newItem) {
-                Button("New Connection…") { menu.showConnections(adding: true) }
-                    .keyboardShortcut("n")
+            .buttonStyle(.plain).padding(.vertical, 8)
+            Divider()
+            switch menu.tab {
+            case .general: LoginSettings()
+            case .sharing: Sharing(host: host).frame(height: 350)
             }
         }
+        .navigationTitle(menu.tab.rawValue)
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .frame(width: 520)
+        .onAppear { host.refreshNetworks() }
+        .onChange(of: phase) { _, value in if value == .active { host.refreshNetworks() } }
     }
 }
-
-// Use the property wrapper, since Command Line Tools don't ship the SwiftUI State macro.
-typealias ViewState<Value> = SwiftUI.State<Value>
 
 enum SettingsTab: String, CaseIterable {
     case general = "General"
     case sharing = "Screen Sharing"
-}
-
-struct NewConnection: View {
-    let menu: MenuBar
-    @Binding var adding: Bool
-    @ViewState private var link = ""
-
-    var body: some View {
-        let connection = Connection(link)
-        VStack(alignment: .leading, spacing: 12) {
-            Text("New Connection").font(.title2.bold())
-            TextField("Voxl link or host address", text: $link)
-                .textFieldStyle(.roundedBorder).controlSize(.large).privacySensitive()
-            if !link.isEmpty && connection == nil {
-                Text("Enter a host or HTTPS address. HTTP only works on localhost.").foregroundStyle(.red)
-            } else {
-                Text("Paste the full private link. Voxl saves it on this Mac after you connect.").foregroundStyle(.secondary)
-            }
-            HStack {
-                Spacer()
-                Button("Cancel") { adding = false }.keyboardShortcut(.cancelAction)
-                Button("Connect") {
-                    guard let connection else { return }
-                    adding = false
-                    menu.connect(connection)
-                }
-                .keyboardShortcut(.defaultAction).disabled(connection == nil)
-            }
-            .padding(.top, 8)
-        }
-    }
 }
 
 struct CopyLinkButton: View {

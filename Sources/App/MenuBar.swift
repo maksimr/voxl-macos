@@ -232,6 +232,37 @@ private struct ConnectionsPanel: View {
     }
 }
 
+private struct NewConnection: View {
+    let menu: MenuBar
+    @Binding var adding: Bool
+    @ViewState private var link = ""
+
+    var body: some View {
+        let connection = Connection(link)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("New Connection").font(.title2.bold())
+            TextField("Voxl link or host address", text: $link)
+                .textFieldStyle(.roundedBorder).controlSize(.large).privacySensitive()
+            if !link.isEmpty && connection == nil {
+                Text("Enter a host or HTTPS address. HTTP only works on localhost.").foregroundStyle(.red)
+            } else {
+                Text("Paste the full private link. Voxl saves it on this Mac after you connect.").foregroundStyle(.secondary)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { adding = false }.keyboardShortcut(.cancelAction)
+                Button("Connect") {
+                    guard let connection else { return }
+                    adding = false
+                    menu.connect(connection)
+                }
+                .keyboardShortcut(.defaultAction).disabled(connection == nil)
+            }
+            .padding(.top, 8)
+        }
+    }
+}
+
 private struct OutgoingRow: View {
     @Bindable var viewer: Viewer
     let show: () -> Void

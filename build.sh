@@ -10,13 +10,13 @@ if [[ ! -d $src/.git ]]; then
     git -C "$src" checkout -q --detach FETCH_HEAD
 fi
 [[ $(git -C "$src" rev-parse HEAD) == "$revision" ]] || { echo "Wrong Voxl revision in $src" >&2; exit 1; }
-for patch in scrolling.patch clients.patch on-demand.patch; do
+for patch in HostHelper/Patches/{scrolling,clients,on-demand}.patch; do
     if ! git -C "$src" apply --reverse --check --quiet "$PWD/$patch"; then
         git -C "$src" apply "$PWD/$patch"
     fi
 done
 mkdir -p "$src/src/bin"
-cp host.rs "$src/src/bin/voxl-host.rs"
+cp HostHelper/host.rs "$src/src/bin/voxl-host.rs"
 (cd "$src" && X264_STATIC=1 OPUS_STATIC=1 cargo build --locked --release --bin voxl-host)
 
 app=Voxl.app/Contents
@@ -25,14 +25,14 @@ res=$app/Resources
 # A helper in Contents/MacOS inherits Voxl's foreground app identity.
 host=$app/Helpers/voxl-host
 mkdir -p "$bin" "$res" "$app/Helpers"
-cp Info.plist "$app/"
-cp Voxl.icns "$res/"
+cp Resources/Info.plist "$app/"
+cp Resources/Voxl.icns "$res/"
 cp "$src/LICENSE" "$res/Voxl-LICENSE.txt"
 cp "$src/web/inter-LICENSE.txt" "$res/"
 cp "$(pkg-config --variable=prefix x264)/COPYING" "$res/x264-GPL-2.0.txt"
 cp "$(pkg-config --variable=prefix opus)/COPYING" "$res/Opus-LICENSE.txt"
 swiftc -O -target "$(uname -m)-apple-macos14.0" -parse-as-library \
-    Voxl.swift Host.swift HostToken.swift Connection.swift SavedLinks.swift DesktopView.swift Viewer.swift MenuBar.swift -o "$bin/Voxl"
+    Sources/*/*.swift -o "$bin/Voxl"
 rm -f "$bin/voxl-host"
 strip -S -o "$host" "$src/target/release/voxl-host"
 if otool -L "$host" | tail -n +2 | grep -vE '^[[:space:]]+/(System/|usr/lib/)'; then

@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p .build
+
+for test in Tests/*Tests.swift; do
+    bin=".build/$(basename "$test" .swift)"
+    swiftc -parse-as-library Sources/{Connections,Hosting,Viewing}/*.swift "$test" -o "$bin"
+    "$bin"
+done
