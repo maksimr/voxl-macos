@@ -10,13 +10,15 @@ Turn on **Screen Sharing** in the Voxl menu to share with your saved settings. T
 
 Click **+** beside **Connections**, paste a private link or enter a host and port, then click **Connect**. For an address, enter the sharing password when prompted. Leave **Remember in Keychain** checked to sign in automatically next time. Switch a saved computer on to connect or off to disconnect.
 
-Click the Voxl menu bar icon to see **Connections**, even when only one viewer is open. Click a connected computer to show its viewer, or right-click it for keyboard and full-screen controls.
+Click the Voxl menu bar icon to see **Connections**, even when only one viewer is open. Click a connected computer to show its viewer, or right-click it for quality, keyboard and full-screen controls.
+
+Right-click a connected computer and choose **Quality → Standard** or **High Quality Retina**. Only that viewer reconnects. Voxl remembers the choice on this Mac for that host and port. Choose **Host Default** to follow the host’s setting again. The saved link stays the same. The host must run a version of Voxl that supports per-viewer quality.
 
 Closing Settings leaves sessions running. Turn off **Screen Sharing** to disconnect all incoming clients and prevent new connections.
 
 ## Share this Mac
 
-**High Quality Retina** is the default. It captures at native resolution up to 4K and targets 60 fps. The encoder starts with a 24 Mbps budget and can raise it to 80 Mbps. It can spend more bits on sudden changes, such as a fast scroll. Actual traffic varies with the screen and can briefly exceed the target. Choose **Standard** for slower connections or lower CPU use. Stop sharing to change quality. Voxl remembers your choice, including for automatic sharing on launch. Switching quality doesn't change the link.
+**High Quality Retina** is the default. It captures at native resolution up to 4K and targets 60 fps. The encoder starts with a 24 Mbps budget and can raise it to 80 Mbps. It can spend more bits on sudden changes, such as a fast scroll. Actual traffic varies with the screen and can briefly exceed the target. Choose **Standard** for slower connections or lower CPU use. Stop sharing to change **Default Quality**. Voxl remembers the default, including for automatic sharing on launch. Viewers can override it, even in view-only mode. Two viewers can use different presets at the same time. The host runs one capture and encoder per active preset, so using both increases CPU and bandwidth use. On smaller displays both presets can have the same resolution but different compression.
 
 1. Open **Settings → Screen Sharing** or right-click **Screen Sharing** in the Voxl menu and choose **Sharing Settings…**. Pick an address reachable from the other computer, such as your Wi-Fi or VPN address. **This Mac only** limits access to localhost. Voxl listens on TCP port 6901 on the chosen address only.
 2. Turn off **Allow remote control** for view-only sessions. To allow sign-in by address as well as by link, choose **Set Password…** and enter at least 12 characters. Turn on **Screen Sharing** in the Voxl menu. Allow Screen & System Audio Recording, and Accessibility for remote control, in System Settings → Privacy & Security. Reopen Voxl if macOS asks. Allow local network access and incoming connections if prompted.
@@ -38,7 +40,7 @@ Use a trusted network or VPN, not a public port forward. Voxl doesn't provide a 
 
 For password access, click **+** or press **⌘N**, enter an address like `192.168.1.10:6901` or a MagicDNS name, then click **Connect**. A bare host defaults to HTTPS on port 6901. Compare the SHA-256 fingerprint with the host before choosing **Trust and Connect**. Enter the sharing password, not your Mac login password. Voxl saves the address and verified fingerprint after connecting. With **Remember in Keychain** checked, it also saves the password in this Mac’s Keychain for that connection and access mode. Use the saved computer’s switch under **Connections** to sign in automatically. If the password changes, Voxl asks for the new one. Clearing the checkbox keeps the password out of Keychain. In a browser, open `https://host:6901` and use any username if prompted.
 
-For link access, paste the full HTTPS link into a browser or another viewer that supports Voxl’s web client. If the browser warns about the self-signed certificate, compare its SHA-256 fingerprint with the one in the host’s **Screen Sharing** settings before proceeding. Browsers don’t verify the fingerprint in the link automatically.
+For link access, paste the full HTTPS link into a browser or another viewer that supports Voxl’s web client. If the browser warns about the self-signed certificate, compare its SHA-256 fingerprint with the one in the host’s **Screen Sharing** settings before proceeding. Browsers don’t verify the fingerprint in the link automatically. To choose a preset in a browser, insert `&quality=standard` or `&quality=retina` after the token and before `#sha256=`.
 
 In Voxl, click **+** or press **⌘N**, paste the link and click **Connect**. Voxl checks the certificate against the fingerprint in the link and saves the link in `~/Library/Application Support/Voxl/Connections/links.json` after connecting. Only your account can read the file, but the links are not encrypted. If you saved links in Keychain with an older version, add them again once. Voxl no longer reads or deletes those old links. Next time, switch the computer on under **Connections**. If the host revokes the link, use **+** to connect with its replacement. Right-click a disconnected computer and choose **Forget Connection…** to remove the saved connection and its viewer password from this Mac. Close the viewer window to disconnect.
 
@@ -74,7 +76,7 @@ Run `make init` after cloning and whenever the pinned [tembo/voxl](https://githu
 
 `make clean` deletes `Voxl.app` and all of `.build/`. It leaves the submodule intact.
 
-The build copies the pinned revision to `.build/voxl-src/` and applies four patches there from `HostHelper/Patches/`: `scrolling.patch` for the Retina bitrate settings, `clients.patch` for client tracking and disconnects, `on-demand.patch` for the macOS capture lifecycle, and `login.patch` for separate link and password access. It links x264 and Opus statically and signs the app locally. Upstream Voxl is MIT licensed. The bundled x264 makes distribution subject to the GPL. See `Voxl.app/Contents/Resources` for licenses.
+The build copies the pinned revision to `.build/voxl-src/` and applies five patches there from `HostHelper/Patches/`: `scrolling.patch` for the Retina bitrate settings, `clients.patch` for client tracking and disconnects, `on-demand.patch` for the macOS capture lifecycle, `login.patch` for separate link and password access, and `quality.patch` for independent viewer presets. It links x264 and Opus statically and signs the app locally. Upstream Voxl is MIT licensed. The bundled x264 makes distribution subject to the GPL. See `Voxl.app/Contents/Resources` for licenses.
 
 Run the Swift tests with Xcode Command Line Tools:
 

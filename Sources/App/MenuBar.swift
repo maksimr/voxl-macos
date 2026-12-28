@@ -260,6 +260,11 @@ private struct OutgoingRow: View {
             .help("Show viewer")
             .contextMenu {
                 CopyLinkButton(title: "Copy Link") { viewer.link }
+                Picker("Quality", selection: $viewer.quality) {
+                    ForEach(ViewerQuality.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .disabled(viewer.status != .connected)
                 Toggle("Send Keyboard Shortcuts", isOn: $viewer.sendShortcuts).disabled(viewer.readOnly)
                 Button("Toggle Full Screen") { show(); viewer.toggleFullScreen() }
             }

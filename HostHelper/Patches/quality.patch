@@ -1,0 +1,641 @@
+diff --git a/src/hub.rs b/src/hub.rs
+index 1f66ba4..d9e281a 100644
+--- a/src/hub.rs
++++ b/src/hub.rs
+@@ -22,6 +22,7 @@ pub struct Inflight {
+ 
+ pub struct Client {
+     pub id: u64,
++    pub retina: bool,
+     pub tx: mpsc::UnboundedSender<Out>,
+     pub video: AtomicBool,
+     pub audio: AtomicBool,
+@@ -235,14 +236,23 @@ pub struct Stats {
+     pub send_lat_us: AtomicU64,
+ }
+ 
+-pub struct Hub {
+-    #[cfg(target_os = "macos")]
+-    pub display_req: Mutex<Option<crate::mac::DisplayRequest>>,
++/// Both video streams share admission, input, audio and client IDs.
++pub struct Session {
+     /// Connections older than this may no longer inject input after a display switch.
+     #[cfg(target_os = "macos")]
+     pub input_floor: AtomicU64,
+     pub clients: Mutex<Vec<Arc<Client>>>,
+     pub next_id: AtomicU64,
++    pub input: Mutex<Option<std::sync::mpsc::Sender<crate::input::InputEvent>>>,
++}
++
++pub struct Hub {
++    session: Arc<Session>,
++    pub retina: bool,
++    #[cfg(target_os = "macos")]
++    pub geometry: Mutex<Option<crate::mac::Geometry>>,
++    #[cfg(target_os = "macos")]
++    pub display_req: Mutex<Option<crate::mac::DisplayRequest>>,
+     pub stats: Stats,
+     pub width: AtomicU32,
+     pub height: AtomicU32,
+@@ -254,7 +264,6 @@ pub struct Hub {
+     pub cursor: Mutex<Option<Bytes>>,
+     /// Wakes the capture thread (acks, joins, keyframe requests).
+     pub waker: Wake,
+-    pub input: Mutex<Option<std::sync::mpsc::Sender<crate::input::InputEvent>>>,
+     pub last_clipboard: Mutex<Option<String>>,
+     /// Desktop size a client asked for (dynamic resolution), applied by the video thread.
+     pub resize_req: Mutex<Option<(u32, u32)>>,
+@@ -268,15 +277,38 @@ pub struct Hub {
+     pub activity: crate::wait::Activity,
+ }
+ 
++impl std::ops::Deref for Hub {
++    type Target = Session;
++
++    fn deref(&self) -> &Session {
++        &self.session
++    }
++}
++
+ impl Hub {
+-    pub fn new() -> Arc<Self> {
+-        Arc::new(Hub {
+-            #[cfg(target_os = "macos")]
+-            display_req: Mutex::new(None),
++    pub fn new(retina: bool) -> Arc<Self> {
++        let session = Arc::new(Session {
+             #[cfg(target_os = "macos")]
+             input_floor: AtomicU64::new(0),
+             clients: Mutex::new(Vec::new()),
+             next_id: AtomicU64::new(1),
++            input: Mutex::new(None),
++        });
++        Self::stream(session, retina)
++    }
++
++    pub fn alternate(&self) -> Arc<Self> {
++        Self::stream(self.session.clone(), !self.retina)
++    }
++
++    fn stream(session: Arc<Session>, retina: bool) -> Arc<Self> {
++        Arc::new(Hub {
++            session,
++            retina,
++            #[cfg(target_os = "macos")]
++            geometry: Mutex::new(None),
++            #[cfg(target_os = "macos")]
++            display_req: Mutex::new(None),
+             stats: Stats::default(),
+             width: AtomicU32::new(0),
+             height: AtomicU32::new(0),
+@@ -284,7 +316,6 @@ impl Hub {
+             stripes: Mutex::new(Vec::new()),
+             cursor: Mutex::new(None),
+             waker: Wake::new().expect("wake"),
+-            input: Mutex::new(None),
+             last_clipboard: Mutex::new(None),
+             resize_req: Mutex::new(None),
+             resize_max: Mutex::new(None),
+@@ -305,6 +336,7 @@ impl Hub {
+     pub fn add_client(&self, tx: mpsc::UnboundedSender<Out>) -> Arc<Client> {
+         let c = Arc::new(Client {
+             id: self.next_id.fetch_add(1, Ordering::Relaxed),
++            retina: self.retina,
+             tx,
+             video: AtomicBool::new(false),
+             audio: AtomicBool::new(false),
+@@ -332,9 +364,13 @@ impl Hub {
+         self.wake();
+     }
+ 
++    pub fn has_viewers(&self) -> bool {
++        self.clients.lock().iter().any(|c| c.retina == self.retina)
++    }
++
+     #[cfg(target_os = "macos")]
+     pub fn capture_requested(&self) -> bool {
+-        if !self.clients.lock().is_empty() || self.activity.watched() {
++        if self.has_viewers() || self.activity.watched() {
+             return true;
+         }
+         let mut snapshots = self.snapshots.lock();
+@@ -346,7 +382,7 @@ impl Hub {
+         self.clients
+             .lock()
+             .iter()
+-            .filter(|c| c.video.load(Ordering::Relaxed))
++            .filter(|c| c.retina == self.retina && c.video.load(Ordering::Relaxed))
+             .cloned()
+             .collect()
+     }
+@@ -365,7 +401,7 @@ impl Hub {
+     /// a keyframe, and acks for the old stream's frames no longer apply.
+     pub fn restart_clients(&self) {
+         let hello = self.hello();
+-        for c in self.clients.lock().iter() {
++        for c in self.clients.lock().iter().filter(|c| c.retina == self.retina) {
+             c.inflight.lock().clear();
+             c.started.store(false, Ordering::Relaxed);
+             c.needs_keyframe.store(true, Ordering::Relaxed);
+@@ -409,7 +445,7 @@ impl Hub {
+ #[cfg(all(test, target_os = "macos"))]
+ #[test]
+ fn capture_demand_tracks_viewers_and_pending_snapshots() {
+-    let hub = Hub::new();
++    let hub = Hub::new(false);
+     assert!(!hub.capture_requested());
+     let a = hub.add_client(mpsc::unbounded_channel().0);
+     let b = hub.add_client(mpsc::unbounded_channel().0);
+diff --git a/src/lib.rs b/src/lib.rs
+index c0fd024..099b8d7 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -195,7 +195,8 @@ async fn serve(a: HashMap<String, String>) {
+         false
+     };
+ 
+-    let hub = hub::Hub::new();
++    let hub = hub::Hub::new(a.get("default-quality").is_some_and(|q| q == "retina"));
++    let alternate = hub.alternate();
+     // --read-only: the viewer watches the desktop, it does not drive it. Only the
+     // commands watching needs are accepted (see server::READ_ONLY_COMMANDS), uploads
+     // are refused, and the page hides the controls that would send anything else.
+@@ -230,9 +231,18 @@ async fn serve(a: HashMap<String, String>) {
+     #[cfg(windows)]
+     let default_scale = win::dpi_scale();
+     let resize_scale = range_max(a.get("resize-scale"), default_scale);
+-    if let Err(e) = video::spawn(vcfg, hub.clone(), screen) {
+-        log::error!("video init failed: {e}");
+-        std::process::exit(1);
++    for (stream, screen) in [(&hub, screen), (&alternate, None)] {
++        let mut cfg = vcfg.clone();
++        if stream.retina {
++            cfg.min_kbps = 24000;
++            cfg.max_kbps = 80000;
++            cfg.crf = 16.0;
++            cfg.paintover_crf = 10.0;
++        }
++        if let Err(e) = video::spawn(cfg, stream.clone(), screen) {
++            log::error!("video init failed: {e}");
++            std::process::exit(1);
++        }
+     }
+     let radius = range_max(a.get("round-corners"), 0.0) as u16;
+     // --round-windows=title:radius,...: round specific windows (docks included) by title.
+@@ -255,6 +265,7 @@ async fn serve(a: HashMap<String, String>) {
+         #[cfg(not(target_os = "linux"))]
+         log::info!("--round-corners/--round-windows only apply to X11 desktops");
+     }
++    desktop::spawn_cursor(alternate.clone());
+     let clipboard = match desktop::spawn(display.clone(), hub.clone(), clip_mode) {
+         Ok(h) => Some(h),
+         Err(e) => {
+@@ -327,8 +338,8 @@ async fn serve(a: HashMap<String, String>) {
+         .then_some(())
+         .and(mic_sink)
+         .map(|sink| mic::spawn(sink, hub.clone()));
+-    {
+-        let mut extra = hub.hello_extra.lock();
++    for stream in [&hub, &alternate] {
++        let mut extra = stream.hello_extra.lock();
+         extra.insert("os".into(), std::env::consts::OS.into());
+         extra.insert("audio".into(), audio_on.into());
+         extra.insert("mic".into(), mic.is_some().into());
+@@ -354,6 +365,7 @@ async fn serve(a: HashMap<String, String>) {
+         });
+     let state = server::AppState {
+         hub: hub.clone(),
++        alternate,
+         audio: audio_on,
+         epoch: Instant::now(),
+         files,
+diff --git a/src/mac/capture.rs b/src/mac/capture.rs
+index bf15f92..1523a52 100644
+--- a/src/mac/capture.rs
++++ b/src/mac/capture.rs
+@@ -69,6 +69,7 @@ pub struct Capturer {
+     pub width: u32,
+     pub height: u32,
+     geometry: Geometry,
++    hub: Arc<crate::hub::Hub>,
+     incoming: Arc<Mutex<Incoming>>,
+     wake_r: OwnedFd,
+     /// The frame conversions read from.
+@@ -97,15 +98,15 @@ unsafe fn dict_i64(dict: CFDictionaryRef, key: *const c_void) -> Option<i64> {
+ }
+ 
+ impl Capturer {
+-    pub fn new(_display: Option<&str>) -> Result<Self, String> {
++    pub fn new(hub: Arc<crate::hub::Hub>) -> Result<Self, String> {
+         let display = super::display();
+-        let (width, height) = super::capture_size(display);
++        let (width, height) = super::stream_size(display, hub.retina);
+         let geometry = Geometry {
+             display,
+             bounds: unsafe { CGDisplayBounds(display) },
+             width,
+         };
+-        *super::GEOMETRY.lock() = Some(geometry);
++        *hub.geometry.lock() = Some(geometry);
+         let fps = super::fps();
+         let incoming = Arc::new(Mutex::new(Incoming::default()));
+         let (wake_r, wake_w) = crate::hub::wake_pipe().map_err(|e| e.to_string())?;
+@@ -198,6 +199,7 @@ impl Capturer {
+             width,
+             height,
+             geometry,
++            hub,
+             incoming,
+             wake_r,
+             current: None,
+@@ -260,13 +262,14 @@ impl Capturer {
+             // Resolution changed (System Settings, another display arrangement).
+             let b = unsafe { CGDisplayBounds(self.geometry.display) };
+             if b.size != self.geometry.bounds.size
+-                || super::capture_size(self.geometry.display) != (self.width, self.height)
++                || self.geometry.display != super::display()
++                || super::stream_size(self.geometry.display, self.hub.retina) != (self.width, self.height)
+             {
+                 log::info!("display changed; restarting capture");
+                 self.rebuild = true;
+             } else if b.origin != self.geometry.bounds.origin {
+                 self.geometry.bounds = b;
+-                *super::GEOMETRY.lock() = Some(self.geometry);
++                *self.hub.geometry.lock() = Some(self.geometry);
+             }
+         }
+         Ok(())
+diff --git a/src/mac/desktop.rs b/src/mac/desktop.rs
+index 6c38210..42774d0 100644
+--- a/src/mac/desktop.rs
++++ b/src/mac/desktop.rs
+@@ -93,13 +93,7 @@ pub fn spawn(
+         state: state.clone(),
+         to_server: mode.to_server,
+     };
+-    if !super::show_cursor() {
+-        let h = hub.clone();
+-        std::thread::Builder::new()
+-            .name("cursor".into())
+-            .spawn(move || cursor_loop(h))
+-            .unwrap();
+-    }
++    spawn_cursor(hub.clone());
+     if mode.to_client {
+         std::thread::Builder::new()
+             .name("clipboard".into())
+@@ -176,6 +170,15 @@ fn clipboard_loop(hub: Arc<Hub>, state: Arc<Mutex<ClipState>>) {
+     }
+ }
+ 
++pub fn spawn_cursor(hub: Arc<Hub>) {
++    if !super::show_cursor() {
++        std::thread::Builder::new()
++            .name("cursor".into())
++            .spawn(move || cursor_loop(hub))
++            .unwrap();
++    }
++}
++
+ /// Polls the system cursor and sends its image whenever the shape changes.
+ #[allow(deprecated)]
+ fn cursor_loop(hub: Arc<Hub>) {
+@@ -183,10 +186,10 @@ fn cursor_loop(hub: Arc<Hub>) {
+     let mut serial = 0u32;
+     loop {
+         std::thread::sleep(Duration::from_millis(33));
+-        if hub.clients.lock().is_empty() {
++        if !hub.has_viewers() {
+             continue;
+         }
+-        let scale = super::GEOMETRY.lock().map(|g| g.scale()).unwrap_or(1.0);
++        let scale = hub.geometry.lock().map(|g| g.scale()).unwrap_or(1.0);
+         objc2::rc::autoreleasepool(|_| {
+             let Some(cursor) = NSCursor::currentSystemCursor() else {
+                 return;
+@@ -213,7 +216,9 @@ fn cursor_loop(hub: Arc<Hub>) {
+             msg.extend_from_slice(&rgba);
+             let b = Bytes::from(msg);
+             *hub.cursor.lock() = Some(b.clone());
+-            hub.broadcast(|| Out::Bin(b.clone()));
++            for c in hub.clients.lock().iter().filter(|c| c.retina == hub.retina) {
++                c.send(Out::Bin(b.clone()));
++            }
+         });
+     }
+ }
+diff --git a/src/mac/input.rs b/src/mac/input.rs
+index 9fd7f51..17a412a 100644
+--- a/src/mac/input.rs
++++ b/src/mac/input.rs
+@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
+ 
+ pub enum InputEvent {
+     Move {
+-        x: i32,
+-        y: i32,
++        x: f64,
++        y: f64,
+     },
+     Button {
+         button: u8,
+@@ -22,7 +22,7 @@ pub enum InputEvent {
+         dx: i32,
+         dy: i32,
+     },
+-    /// Precise scroll in desktop pixels (trackpads, smooth wheels).
++    /// Precise scroll in points (trackpads, smooth wheels).
+     ScrollPx {
+         dx: f64,
+         dy: f64,
+@@ -201,17 +201,6 @@ impl Injector {
+         }
+     }
+ 
+-    fn to_point(&self, x: i32, y: i32) -> CGPoint {
+-        let Some(g) = *super::GEOMETRY.lock() else {
+-            return CGPoint::default();
+-        };
+-        let k = 1.0 / g.scale();
+-        CGPoint {
+-            x: g.bounds.origin.x + (x as f64 + 0.5) * k,
+-            y: g.bounds.origin.y + (y as f64 + 0.5) * k,
+-        }
+-    }
+-
+     fn mouse(&self, ty: u32, button: u32) {
+         let e = unsafe { CGEventCreateMouseEvent(self.src, ty, self.pos, button) };
+         if e.is_null() {
+@@ -266,7 +255,7 @@ impl Injector {
+     fn handle(&mut self, ev: InputEvent) {
+         match ev {
+             InputEvent::Move { x, y } => {
+-                self.pos = self.to_point(x, y);
++                self.pos = CGPoint { x, y };
+                 let (ty, b) = if self.buttons[1] {
+                     (kCGEventLeftMouseDragged, 0)
+                 } else if self.buttons[3] {
+@@ -321,13 +310,8 @@ impl Injector {
+                 self.post(e);
+             }
+             InputEvent::ScrollPx { dx, dy } => {
+-                // Desktop pixels -> points; macOS scrolls content down for positive values.
+-                let k = super::GEOMETRY
+-                    .lock()
+-                    .map(|g| 1.0 / g.scale())
+-                    .unwrap_or(1.0);
+-                self.scroll_acc.0 -= dx * k;
+-                self.scroll_acc.1 -= dy * k;
++                self.scroll_acc.0 -= dx;
++                self.scroll_acc.1 -= dy;
+                 let (x, y) = (self.scroll_acc.0.trunc(), self.scroll_acc.1.trunc());
+                 if x == 0.0 && y == 0.0 {
+                     return;
+@@ -488,9 +472,9 @@ pub fn spawn(
+                 if !matches!(first, InputEvent::ReleaseAll | InputEvent::Shutdown | InputEvent::DisplayBarrier(_)) {
+                     super::wake_display();
+                 }
+-                let mut pending_move: Option<(i32, i32)> = None;
++                let mut pending_move: Option<(f64, f64)> = None;
+                 let handle =
+-                    |inj: &mut Injector, ev: InputEvent, pm: &mut Option<(i32, i32)>| match ev {
++                    |inj: &mut Injector, ev: InputEvent, pm: &mut Option<(f64, f64)>| match ev {
+                         InputEvent::Move { x, y } => *pm = Some((x, y)),
+                         other => {
+                             if let Some((x, y)) = pm.take() {
+diff --git a/src/mac/mod.rs b/src/mac/mod.rs
+index fe2d679..7b6ac86 100644
+--- a/src/mac/mod.rs
++++ b/src/mac/mod.rs
+@@ -40,9 +40,6 @@ impl Geometry {
+     }
+ }
+ 
+-/// Set by the capturer whenever it (re)starts; read by input to map coordinates.
+-pub static GEOMETRY: Mutex<Option<Geometry>> = Mutex::new(None);
+-
+ struct Settings {
+     display: u32,
+     /// Fixed pixels per point (--capture-scale), or None for automatic.
+@@ -288,10 +285,20 @@ pub fn max_pixels() -> f64 {
+ 
+ /// Streamed size (even, for 4:2:0) of a desktop of `w`x`h` points.
+ pub fn size_for(w: f64, h: f64) -> (u32, u32) {
+-    let k = scale();
++    scaled_size(w, h, scale())
++}
++
++fn scaled_size(w: f64, h: f64, k: f64) -> (u32, u32) {
+     (((w * k).round() as u32) & !1, ((h * k).round() as u32) & !1)
+ }
+ 
++pub fn stream_size(display: u32, retina: bool) -> (u32, u32) {
++    let b = unsafe { CGDisplayBounds(display) };
++    let (w, h) = (b.size.width, b.size.height);
++    let limit = if retina { 3840.0 * 2160.0 } else { max_pixels() };
++    scaled_size(w, h, auto_scale(w, h, native_scale(display), limit))
++}
++
+ fn native_scale(display: u32) -> f64 {
+     unsafe {
+         let m = CGDisplayCopyDisplayMode(display);
+diff --git a/src/server.rs b/src/server.rs
+index a3d82ae..c682fb8 100644
+--- a/src/server.rs
++++ b/src/server.rs
+@@ -18,6 +18,7 @@ use tokio::sync::mpsc;
+ #[derive(Clone)]
+ pub struct AppState {
+     pub hub: Arc<Hub>,
++    pub alternate: Arc<Hub>,
+     #[cfg(target_os = "linux")]
+     pub display: Option<String>,
+     pub audio: bool,
+@@ -221,11 +222,24 @@ pub fn disconnect_client(id: u64) {
+     }
+ }
+ 
++fn requested_retina(quality: Option<&str>, default: bool) -> bool {
++    match quality {
++        Some("standard") => false,
++        Some("retina") => true,
++        _ => default,
++    }
++}
++
+ async fn ws_handler(
+     ws: WebSocketUpgrade,
+-    State(s): State<AppState>,
++    State(mut s): State<AppState>,
++    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+     peer: Option<axum::Extension<std::net::IpAddr>>,
+ ) -> Response {
++    let retina = requested_retina(params.get("quality").map(String::as_str), s.hub.retina);
++    if retina != s.hub.retina {
++        std::mem::swap(&mut s.hub, &mut s.alternate);
++    }
+     ws.max_message_size(64 << 20)
+         .on_upgrade(move |socket| handle_socket(socket, s, peer))
+ }
+@@ -415,8 +429,12 @@ fn handle_text(s: &AppState, c: &Arc<Client>, t: &str, rtts: &mut std::collectio
+             }
+         }
+         "m" => {
+-            if let (Some(x), Some(y)) = (num(&mut it), num(&mut it)) {
+-                input(InputEvent::Move { x, y });
++            if let (Some(x), Some(y)) = (num::<i32>(&mut it), num::<i32>(&mut it)) {
++                let Some(g) = *s.hub.geometry.lock() else { return };
++                input(InputEvent::Move {
++                    x: g.bounds.origin.x + (x as f64 + 0.5) / g.scale(),
++                    y: g.bounds.origin.y + (y as f64 + 0.5) / g.scale(),
++                });
+             }
+         }
+         "b" => {
+@@ -434,7 +452,8 @@ fn handle_text(s: &AppState, c: &Arc<Client>, t: &str, rtts: &mut std::collectio
+         }
+         "sp" => {
+             if let (Some(dx), Some(dy)) = (num::<f64>(&mut it), num::<f64>(&mut it)) {
+-                input(InputEvent::ScrollPx { dx, dy });
++                let Some(g) = *s.hub.geometry.lock() else { return };
++                input(InputEvent::ScrollPx { dx: dx / g.scale(), dy: dy / g.scale() });
+             }
+         }
+         "k" => {
+@@ -517,6 +536,35 @@ fn handle_text(s: &AppState, c: &Arc<Client>, t: &str, rtts: &mut std::collectio
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn simultaneous_quality_presets() {
++        assert!(requested_retina(None, true));
++        assert!(!requested_retina(Some("unknown"), false));
++        assert!(!requested_retina(Some("standard"), true));
++        assert!(requested_retina(Some("retina"), false));
++
++        let retina = Hub::new(true);
++        let standard = retina.alternate();
++        let (tx, mut high) = mpsc::unbounded_channel();
++        let a = retina.add_client(tx);
++        let (tx, mut low) = mpsc::unbounded_channel();
++        let b = standard.add_client(tx);
++        a.video.store(true, Ordering::Relaxed);
++        b.video.store(true, Ordering::Relaxed);
++        assert_ne!(a.id, b.id);
++        assert_eq!(retina.video_clients().len(), 1);
++        assert_eq!(retina.video_clients()[0].id, a.id);
++        assert_eq!(standard.video_clients().len(), 1);
++        assert_eq!(standard.video_clients()[0].id, b.id);
++
++        standard.restart_clients();
++        assert!(matches!(low.try_recv(), Ok(Out::Text(_))));
++        assert!(high.try_recv().is_err());
++        standard.remove_client(b.id);
++        assert!(!standard.capture_requested());
++        assert!(retina.capture_requested());
++    }
++
+     /// Every command the web client sends (web/src/protocol.ts), with arguments.
+     const ALL: &[&str] = &[
+         "a,1",
+@@ -541,7 +589,12 @@ mod tests {
+     /// Sends every command to a server that has input, a microphone and resizing wired
+     /// up, and returns (input events, microphone messages, a resize was asked for).
+     fn drive(read_only: bool) -> (usize, usize, bool) {
+-        let hub = Hub::new();
++        let hub = Hub::new(false);
++        *hub.geometry.lock() = Some(crate::mac::Geometry {
++            display: 1,
++            bounds: Default::default(),
++            width: 1,
++        });
+         hub.width.store(1280, Ordering::Relaxed);
+         hub.height.store(800, Ordering::Relaxed);
+         *hub.resize_max.lock() = Some((2560, 1600));
+@@ -550,6 +603,7 @@ mod tests {
+         let (mic_tx, mic_rx) = std::sync::mpsc::channel();
+         let s = AppState {
+             hub: hub.clone(),
++            alternate: hub.alternate(),
+             #[cfg(target_os = "linux")]
+             display: None,
+             audio: true,
+@@ -624,12 +678,12 @@ mod tests {
+     #[cfg(target_os = "macos")]
+     #[test]
+     fn display_switch_drains_input_and_retires_old_connections() {
+-        let hub = Hub::new();
++        let hub = Hub::new(false);
+         let (sender, events) = std::sync::mpsc::channel();
+         *hub.input.lock() = Some(sender);
+         let (out, _messages) = mpsc::unbounded_channel();
+         let old = hub.add_client(out);
+-        send_input(&hub, &old, InputEvent::Move { x: 1, y: 2 });
++        send_input(&hub, &old, InputEvent::Move { x: 1.0, y: 2.0 });
+         let request = hub.pause_display_input(20, old.id).unwrap();
+         assert!(
+             hub.clients.lock().is_empty(),
+@@ -637,7 +691,7 @@ mod tests {
+         );
+         assert!(matches!(
+             events.try_recv(),
+-            Ok(InputEvent::Move { x: 1, y: 2 })
++            Ok(InputEvent::Move { x: 1.0, y: 2.0 })
+         ));
+         let InputEvent::DisplayBarrier(done) = events.try_recv().unwrap() else {
+             panic!("missing input barrier")
+@@ -657,7 +711,7 @@ mod tests {
+         done.send(()).unwrap();
+         request.ready.recv().unwrap();
+         *hub.input.lock() = Some(request.sender);
+-        send_input(&hub, &old, InputEvent::Move { x: 100, y: 200 });
++        send_input(&hub, &old, InputEvent::Move { x: 100.0, y: 200.0 });
+         assert!(
+             events.try_recv().is_err(),
+             "an old connection used the new geometry"
+@@ -665,10 +719,10 @@ mod tests {
+         assert!(hub.pause_display_input(30, old.id).is_none());
+         let (out, _messages) = mpsc::unbounded_channel();
+         let fresh = hub.add_client(out);
+-        send_input(&hub, &fresh, InputEvent::Move { x: 3, y: 4 });
++        send_input(&hub, &fresh, InputEvent::Move { x: 3.0, y: 4.0 });
+         assert!(matches!(
+             events.try_recv(),
+-            Ok(InputEvent::Move { x: 3, y: 4 })
++            Ok(InputEvent::Move { x: 3.0, y: 4.0 })
+         ));
+     }
+ }
+diff --git a/src/video.rs b/src/video.rs
+index 41ebc01..7e43f96 100644
+--- a/src/video.rs
++++ b/src/video.rs
+@@ -104,7 +104,7 @@ pub fn spawn(
+             #[cfg(target_os = "macos")]
+             {
+                 hub.stripes.lock().clear();
+-                *crate::mac::GEOMETRY.lock() = None;
++                *hub.geometry.lock() = None;
+             }
+             drop(cap);
+             let _ = encode.join();
+@@ -145,7 +145,9 @@ fn capture_on_demand(cfg: &VideoConfig, hub: &Arc<Hub>) -> Pipeline {
+     loop {
+         let mut idle = false;
+         while !hub.capture_requested() {
+-            crate::mac::release_display_wake();
++            if hub.clients.lock().is_empty() {
++                crate::mac::release_display_wake();
++            }
+             wait_any(&[hub.waker.waitable()], -1);
+             hub.drain_wake();
+             idle = true;
+@@ -212,7 +214,7 @@ fn switch_display(
+ }
+ 
+ fn build(cfg: &VideoConfig, hub: &Arc<Hub>) -> Result<Pipeline, String> {
+-    let cap = Capturer::new(cfg.display.as_deref())?;
++    let cap = Capturer::new(hub.clone())?;
+     let (w, h) = (cap.width, cap.height);
+     hub.width.store(w, Ordering::Relaxed);
+     hub.height.store(h, Ordering::Relaxed);

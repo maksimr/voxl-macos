@@ -10,6 +10,18 @@ struct SharingLink {
     }
 }
 
+enum ViewerQuality: String, CaseIterable {
+    case host, standard, retina
+
+    var title: String {
+        switch self {
+        case .host: "Host Default"
+        case .standard: "Standard"
+        case .retina: "High Quality Retina"
+        }
+    }
+}
+
 struct Connection: Equatable {
     let url: URL
     let pin: String?
@@ -35,6 +47,15 @@ struct Connection: Equatable {
         guard let url = parts.url, let host = url.host else { return nil }
         self.url = url
         self.address = "\(host):\(url.port ?? (url.scheme == "https" ? 443 : 80))"
+    }
+
+    func viewerURL(quality: ViewerQuality) -> URL {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        var items = parts.queryItems ?? []
+        items.removeAll { $0.name == "quality" }
+        if quality != .host { items.append(URLQueryItem(name: "quality", value: quality.rawValue)) }
+        parts.queryItems = items.isEmpty ? nil : items
+        return parts.url ?? url
     }
 
     var hasToken: Bool {

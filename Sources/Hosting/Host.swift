@@ -137,10 +137,8 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         control ? "--enable-clipboard=in" : "--enable-clipboard=false"
     }
 
-    var qualityArguments: [String] {
-        guard highQualityRetina else { return [] }
-        return ["--max-capture-pixels=8294400", "--min-kbps=24000", "--max-kbps=80000",
-                "--crf=16", "--paintover-crf=10", "--framerate=60"]
+    var qualityArgument: String {
+        highQualityRetina ? "--default-quality=retina" : "--default-quality=standard"
     }
 
     func start() {
@@ -159,7 +157,7 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         let process = Process()
         process.executableURL = Bundle.main.bundleURL.appending(path: "Contents/Helpers/voxl-host")
         process.arguments = ["--addr=\(address)", "--port=6901", "--tls", "--read-only=\(readOnly)",
-                             "--file-transfers=none", clipboardArgument] + qualityArguments
+                             "--file-transfers=none", clipboardArgument, qualityArgument]
         let token: String
         do {
             token = try hostToken.loadOrCreate()

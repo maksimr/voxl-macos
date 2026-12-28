@@ -37,8 +37,7 @@ struct LoginTests {
         host.updateClient("voxl-client 3 100.64.0.1")
         host.stop()
         assert(host.clients.isEmpty && host.displayActivity == nil)
-        assert(host.qualityArguments == ["--max-capture-pixels=8294400", "--min-kbps=24000", "--max-kbps=80000",
-                                         "--crf=16", "--paintover-crf=10", "--framerate=60"])
+        assert(host.qualityArgument == "--default-quality=retina")
         host.highQualityRetina = false
         host.shareOnLaunch = true
         host.control = false
@@ -48,7 +47,7 @@ struct LoginTests {
         assert(restored.shareOnLaunch)
         assert(restored.address == "127.0.0.1" && !restored.control)
         assert(restored.clipboardArgument == "--enable-clipboard=false")
-        assert(restored.qualityArguments.isEmpty && restored.link == nil)
+        assert(restored.qualityArgument == "--default-quality=standard" && restored.link == nil)
         restored.address = UUID().uuidString
         let view = HostToken(address: restored.address, control: false)
         let password = HostPassword(address: restored.address, control: false)

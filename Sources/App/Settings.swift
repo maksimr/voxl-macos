@@ -94,11 +94,11 @@ private struct Sharing: View {
                         Text(ip == "127.0.0.1" ? "This Mac only" : ip).tag(ip)
                     }
                 }
-                Picker("Quality", selection: $host.highQualityRetina) {
+                Picker("Default Quality", selection: $host.highQualityRetina) {
                     Text("Standard").tag(false)
                     Text("High Quality Retina").tag(true)
                 }
-                .help("High Quality Retina targets up to 4K at 60 fps on fast connections. Choose Standard if scrolling lags. Stop sharing to change quality.")
+                .help("Viewers can override this default. High Quality Retina targets up to 4K at 60 fps. Stop sharing to change the default.")
                 Toggle("Allow remote control", isOn: $host.control)
             }
             .disabled(host.running)

@@ -13,6 +13,14 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private(set) var status: Status = .connecting
     private(set) var readOnly = true
     var sendShortcuts = true { didSet { web?.sendShortcuts = sendShortcuts } }
+    var quality: ViewerQuality {
+        didSet {
+            guard quality != oldValue else { return }
+            UserDefaults.standard.set(quality.rawValue, forKey: "viewerQuality.\(connection.address)")
+            status = .reconnecting
+            web?.load(URLRequest(url: connection.viewerURL(quality: quality)))
+        }
+    }
     var onClose: (() -> Void)?
     private let window: NSWindow
     private weak var web: DesktopView?
@@ -26,6 +34,8 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     init(_ connection: Connection, savedReadOnly: Bool? = nil,
          onSave: ((_ readOnly: Bool, _ link: String, _ password: String?) -> Void)? = nil) {
         self.connection = connection
+        let savedQuality = UserDefaults.standard.string(forKey: "viewerQuality.\(connection.address)")
+        quality = savedQuality.flatMap(ViewerQuality.init(rawValue:)) ?? .host
         self.savedReadOnly = savedReadOnly
         pin = connection.pin
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
@@ -55,7 +65,7 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
         window.center()
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(web)
-        web.load(URLRequest(url: connection.url))
+        web.load(URLRequest(url: connection.viewerURL(quality: quality)))
     }
 
     func show() { window.makeKeyAndOrderFront(nil) }
