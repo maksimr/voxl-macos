@@ -161,22 +161,28 @@ private struct ConnectionsPanel: View {
 
     private var connections: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if menu.viewers.isEmpty && menu.savedNames.isEmpty {
+            let active = Dictionary(grouping: menu.viewers, by: \.connection.address)
+            let saved = Dictionary(grouping: menu.savedNames) { SavedLinks.details($0).address }
+            let addresses = Set(active.keys).union(saved.keys).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            if addresses.isEmpty {
                 Text("No connections").foregroundStyle(.secondary).padding(8)
             }
-            ForEach(menu.viewers, id: \.self) { viewer in
-                OutgoingRow(viewer: viewer) { menu.show(viewer) }
-            }
-            ForEach(menu.savedNames, id: \.self) { name in
-                let (address, readOnly) = SavedLinks.details(name)
-                if !menu.viewers.contains(where: { $0.connection.address == address }) {
-                    Toggle(isOn: Binding(get: { false }, set: { if $0 { menu.reconnect(name) } })) {
-                        ComputerLabel(address: address, detail: readOnly ? "View Only" : "Remote Control")
+            ForEach(addresses, id: \.self) { address in
+                if let viewers = active[address] {
+                    ForEach(viewers, id: \.self) { viewer in
+                        OutgoingRow(viewer: viewer) { menu.show(viewer) }
                     }
-                    .toggleStyle(.switch).modifier(ItemHighlight()).help("Connect to \(address)")
-                    .contextMenu {
-                        CopyLinkButton(title: "Copy Link") { try menu.links.load(name).link() }
-                        Button("Forget Connection…", role: .destructive) { menu.forget(name) }
+                } else {
+                    ForEach(saved[address] ?? [], id: \.self) { name in
+                        let readOnly = SavedLinks.details(name).readOnly
+                        Toggle(isOn: Binding(get: { false }, set: { if $0 { menu.reconnect(name) } })) {
+                            ComputerLabel(address: address, detail: readOnly ? "View Only" : "Remote Control")
+                        }
+                        .toggleStyle(.switch).modifier(ItemHighlight()).help("Connect to \(address)")
+                        .contextMenu {
+                            CopyLinkButton(title: "Copy Link") { try menu.links.load(name).link() }
+                            Button("Forget Connection…", role: .destructive) { menu.forget(name) }
+                        }
                     }
                 }
             }
