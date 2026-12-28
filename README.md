@@ -58,20 +58,21 @@ By default, ad hoc signing ties macOS permissions to the exact build. To keep Sc
 
 ## Build locally
 
-If you previously built Voxl with virtual display support, move `.build/voxl` aside before rebuilding. The build reuses that checkout, including any old patches.
-
 With Xcode Command Line Tools installed:
 
 ```sh
 brew install rust x264 opus pkgconf esbuild
+make init
 make run
 ```
 
+Run `make init` after cloning and whenever the pinned [tembo/voxl](https://github.com/tembo/voxl) revision changes. It checks out the submodule at `HostHelper/voxl`.
+
 `make run` builds, signs and opens Voxl. Use `make` or `make build` to build and sign without opening it.
 
-`make clean` deletes `Voxl.app` and all of `.build/`, including the upstream checkout and any local changes there.
+`make clean` deletes `Voxl.app` and all of `.build/`. It leaves the submodule intact.
 
-The build script pins [tembo/voxl](https://github.com/tembo/voxl) in `.build/voxl`. It applies three patches from `HostHelper/Patches/`: `scrolling.patch` for the Retina bitrate settings, `clients.patch` for client tracking and disconnects, and `on-demand.patch` for the macOS capture lifecycle. It links x264 and Opus statically and signs the app locally. Upstream Voxl is MIT licensed. The bundled x264 makes distribution subject to the GPL. See `Voxl.app/Contents/Resources` for licenses.
+The build copies the pinned revision to `.build/voxl-src/` and applies three patches there from `HostHelper/Patches/`: `scrolling.patch` for the Retina bitrate settings, `clients.patch` for client tracking and disconnects, and `on-demand.patch` for the macOS capture lifecycle. It links x264 and Opus statically and signs the app locally. Upstream Voxl is MIT licensed. The bundled x264 makes distribution subject to the GPL. See `Voxl.app/Contents/Resources` for licenses.
 
 Run the Swift tests with Xcode Command Line Tools:
 

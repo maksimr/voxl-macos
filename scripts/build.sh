@@ -2,22 +2,24 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-revision=aaa3e6d0dd1278df84344fec243ee58e3c841ead
-src=.build/voxl
-if [[ ! -d $src/.git ]]; then
-    git init -q "$src"
-    git -C "$src" fetch --depth 1 https://github.com/tembo/voxl.git "$revision"
-    git -C "$src" checkout -q --detach FETCH_HEAD
+revision=$(git rev-parse :HostHelper/voxl)
+if [[ ! -e HostHelper/voxl/.git || $(git -C HostHelper/voxl rev-parse HEAD) != "$revision" ]]; then
+    echo "Run 'make init' to check out the pinned Voxl submodule." >&2
+    exit 1
 fi
-[[ $(git -C "$src" rev-parse HEAD) == "$revision" ]] || { echo "Wrong Voxl revision in $src" >&2; exit 1; }
+
+# Patch a fresh copy without changing the submodule or clearing Cargo's cache.
+src=.build/voxl-src
+rm -rf "$src"
+mkdir -p "$src"
+git -C HostHelper/voxl archive "$revision" | tar -x -C "$src"
 for patch in HostHelper/Patches/{scrolling,clients,on-demand}.patch; do
-    if ! git -C "$src" apply --reverse --check --quiet "$PWD/$patch"; then
-        git -C "$src" apply "$PWD/$patch"
-    fi
+    git apply --directory="$src" "$patch"
 done
 mkdir -p "$src/src/bin"
 cp HostHelper/host.rs "$src/src/bin/voxl-host.rs"
-(cd "$src" && X264_STATIC=1 OPUS_STATIC=1 cargo build --locked --release --bin voxl-host)
+X264_STATIC=1 OPUS_STATIC=1 cargo build --locked --release --bin voxl-host \
+    --manifest-path "$src/Cargo.toml" --target-dir .build/target
 
 app=Voxl.app/Contents
 bin=$app/MacOS
@@ -34,7 +36,7 @@ cp "$(pkg-config --variable=prefix opus)/COPYING" "$res/Opus-LICENSE.txt"
 swiftc -O -target "$(uname -m)-apple-macos14.0" -parse-as-library \
     Sources/*/*.swift -o "$bin/Voxl"
 rm -f "$bin/voxl-host"
-strip -S -o "$host" "$src/target/release/voxl-host"
+strip -S -o "$host" .build/target/release/voxl-host
 if otool -L "$host" | tail -n +2 | grep -vE '^[[:space:]]+/(System/|usr/lib/)'; then
     echo "Expected a standalone host. Check the static libraries for x264 and Opus." >&2
     exit 1

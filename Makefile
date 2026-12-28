@@ -1,7 +1,10 @@
-.PHONY: build test sign run clean
+.PHONY: build test sign init run clean
 
 build test sign:
 	./scripts/$@.sh
+
+init:
+	git submodule update --init -- HostHelper/voxl
 
 run: build
 	open Voxl.app
