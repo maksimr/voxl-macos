@@ -17,8 +17,10 @@ jobs:
     steps: &macos-steps
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           submodules: true
           persist-credentials: false
+      - run: python3 -B -m doctest scripts/release-notes.py
       - run: make test
       - run: brew install x264 opus pkgconf esbuild
       - run: make build
@@ -41,7 +43,8 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" >/dev/null; then
             gh release upload "$GITHUB_REF_NAME" Voxl.dmg
           else
-            gh release create "$GITHUB_REF_NAME" Voxl.dmg --verify-tag --generate-notes
+            python3 scripts/release-notes.py > "$RUNNER_TEMP/notes.md"
+            gh release create "$GITHUB_REF_NAME" Voxl.dmg --verify-tag --notes-file "$RUNNER_TEMP/notes.md"
           fi
 
   release:

@@ -17,6 +17,21 @@ X264_STATIC=1 OPUS_STATIC=1 cargo test --locked --release --lib login::tests \
   --manifest-path .build/voxl-src/Cargo.toml --target-dir .build/target
 ```
 
+## Commit messages and releases
+
+Use Conventional Commits: `type(scope): Short imperative summary`. Name the affected area, keep the subject within 72 characters and explain the change and its reason in the body after a blank line. For example:
+
+```text
+fix(keyboard): Preserve Shift in remote shortcuts
+
+AppKit can report a lowercase key even with Shift held. Send the shifted
+character so the remote Mac can distinguish Command-S from Command-Shift-S.
+```
+
+Release notes use the subjects of `feat`, `fix` and `perf` commits, without the prefix. Write them for users. Mark incompatible changes with `!` before the colon and a one-line `BREAKING CHANGE: ...` footer explaining how to upgrade. Use `build`, `ci`, `docs`, `refactor`, `style`, `test` or `chore` for internal work.
+
+Run `python3 scripts/release-notes.py` to preview the notes for HEAD. A new tag publishes changes since the preceding tag on the first-parent history, or all changes for the first release.
+
 ## Changing the host
 
 `HostHelper/voxl` is a pinned upstream submodule. Each build recreates `.build/voxl-src/` from the pinned commit, so edits in either directory won't reach the next build. Put upstream changes in `HostHelper/Patches/` and register new patches in `scripts/build.sh`. Edit the helper entry point in `HostHelper/host.rs`.
