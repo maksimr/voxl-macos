@@ -1,0 +1,52 @@
+name: Test and package
+
+on:
+  push:
+    branches: [main]
+    tags: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    if: github.event_name != 'push' || github.ref_type != 'tag'
+    runs-on: macos-15
+    steps: &macos-steps
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          persist-credentials: false
+      - run: make test
+      - run: brew install x264 opus pkgconf esbuild
+      - run: make build
+      - name: Test the patched host login
+        run: |
+          X264_STATIC=1 OPUS_STATIC=1 cargo test --locked --release --lib login::tests \
+            --manifest-path .build/voxl-src/Cargo.toml --target-dir .build/target
+      - name: Create and verify the disk image
+        if: github.job == 'release'
+        run: |
+          ditto Voxl.app "$RUNNER_TEMP/dmg/Voxl.app"
+          ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
+          hdiutil create -volname Voxl -srcfolder "$RUNNER_TEMP/dmg" -format UDZO Voxl.dmg
+          hdiutil verify Voxl.dmg
+      - name: Publish to GitHub Releases
+        if: github.job == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null; then
+            gh release upload "$GITHUB_REF_NAME" Voxl.dmg
+          else
+            gh release create "$GITHUB_REF_NAME" Voxl.dmg --verify-tag --generate-notes
+          fi
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps: *macos-steps

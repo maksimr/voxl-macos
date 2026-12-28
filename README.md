@@ -60,6 +60,12 @@ By default, ad hoc signing ties macOS permissions to the exact build. To keep Sc
 
 3. Reopen Voxl and grant the requested permissions again. Future builds use the saved identity. Keep the certificate and private key. Changing identities can trigger another prompt.
 
+## Download Voxl
+
+Download `Voxl.dmg` from [GitHub Releases](https://github.com/maksimr/voxl-macos/releases). Open the disk image and drag `Voxl.app` to **Applications**.
+
+The GitHub build is ad hoc signed and not notarized. If macOS blocks the first launch, go to **System Settings → Privacy & Security** and choose **Open Anyway** only if you trust the build.
+
 ## Build locally
 
 With Xcode Command Line Tools installed:
