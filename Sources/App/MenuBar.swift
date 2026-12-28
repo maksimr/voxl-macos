@@ -80,7 +80,7 @@ final class MenuBar: NSObject, ObservableObject {
     func forget(_ name: String) {
         let prompt = NSAlert()
         prompt.messageText = "Forget \(name)?"
-        prompt.informativeText = "This removes the saved link from this Mac. It doesn’t revoke access on the host."
+        prompt.informativeText = "This removes the connection and any saved password from this Mac. It doesn’t revoke access on the host."
         prompt.addButton(withTitle: "Forget").hasDestructiveAction = true
         prompt.addButton(withTitle: "Cancel")
         guard prompt.runModal() == .alertFirstButtonReturn else { return }
@@ -92,7 +92,7 @@ final class MenuBar: NSObject, ObservableObject {
 
     func reconnect(_ name: String) {
         activate()
-        do { connect(try links.load(name), save: false) }
+        do { connect(try links.load(name), savedReadOnly: SavedLinks.details(name).readOnly) }
         catch { NSAlert(error: error).runModal() }
     }
 
@@ -101,18 +101,17 @@ final class MenuBar: NSObject, ObservableObject {
         viewer.show()
     }
 
-    func connect(_ connection: Connection, save: Bool = true) {
+    func connect(_ connection: Connection, savedReadOnly: Bool? = nil) {
         if popover.isShown { activate() }
-        if !save, let viewer = viewers.first(where: { $0.connection == connection }) {
+        if savedReadOnly != nil, let viewer = viewers.first(where: { $0.connection == connection }) {
             show(viewer)
             return
         }
-        let viewer = Viewer(connection) { [weak self] readOnly, address in
-            guard let self, save else { return }
-            do {
-                _ = try links.save(address, readOnly: readOnly)
-                reload()
-            } catch { NSAlert(error: error).runModal() }
+        let viewer = Viewer(connection, savedReadOnly: savedReadOnly) { [weak self] readOnly, link, password in
+            guard let self else { return }
+            do { _ = try links.save(link, readOnly: readOnly, password: password) }
+            catch { NSAlert(error: error).runModal() }
+            reload()
         }
         viewer.onClose = { [weak self, weak viewer] in self?.viewers.removeAll { $0 === viewer } }
         viewers.append(viewer)
@@ -231,7 +230,7 @@ private struct NewConnection: View {
             if !link.isEmpty && connection == nil {
                 Text("Enter a host or HTTPS address. HTTP only works on localhost.").foregroundStyle(.red)
             } else {
-                Text("Paste the full private link. Voxl saves it on this Mac after you connect.").foregroundStyle(.secondary)
+                Text("Paste a private link, or enter a host and port to sign in with a password. The default port is 6901.").foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()

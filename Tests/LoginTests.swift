@@ -51,11 +51,20 @@ struct LoginTests {
         assert(restored.qualityArguments.isEmpty && restored.link == nil)
         restored.address = UUID().uuidString
         let view = HostToken(address: restored.address, control: false)
-        defer { try? view.revoke() }
+        let password = HostPassword(address: restored.address, control: false)
+        defer { try? view.revoke(); try? password.revoke() }
         let first = try view.loadOrCreate()
+        try restored.setPassword("test password")
+        assert(restored.hasPassword && Host().hasPassword)
+        restored.control = true
+        assert(!restored.hasPassword)
+        restored.control = false
+        assert(restored.hasPassword && (try? view.loadOrCreate()) == first)
         restored.revokeLink()
         let next = try view.loadOrCreate()
-        assert(first != next)
+        assert(first != next && (try? password.load()) == "test password")
+        try restored.setPassword(nil)
+        assert(!restored.hasPassword && (try? view.loadOrCreate()) == next)
         restored.address = "unavailable"
         let automatic = Host()
         automatic.applicationDidFinishLaunching(launch)

@@ -18,10 +18,15 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private weak var web: DesktopView?
     let connection: Connection
     private var pin: String?
+    private var credentials: URLCredential?
+    private let savedReadOnly: Bool?
+    private var rememberPassword: Bool? // nil until the user submits the password sheet.
     var link: String { connection.link(trustedPin: pin) }
 
-    init(_ connection: Connection, onConnected: ((_ readOnly: Bool, _ address: String) -> Void)? = nil) {
+    init(_ connection: Connection, savedReadOnly: Bool? = nil,
+         onSave: ((_ readOnly: Bool, _ link: String, _ password: String?) -> Void)? = nil) {
         self.connection = connection
+        self.savedReadOnly = savedReadOnly
         pin = connection.pin
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -38,8 +43,8 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
             } else if status == .connected { status = .reconnecting }
         }
         web.onConnected = { [weak self] readOnly in
-            guard let self, let onConnected else { return }
-            onConnected(readOnly, self.link)
+            guard let self, savedReadOnly == nil || rememberPassword != nil else { return }
+            onSave?(readOnly, self.link, rememberPassword == true ? credentials?.password : nil)
         }
         web.navigationDelegate = self
         window.isReleasedWhenClosed = false
@@ -80,6 +85,7 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     func windowWillClose(_ notification: Notification) {
         if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .abort) }
         web?.setCapture(false)
+        credentials = nil
         web?.onStatus = nil
         web?.onConnected = nil
         web?.stopLoading()
@@ -117,10 +123,63 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
             return completionHandler(.useCredential, URLCredential(trust: trust))
         }
         if space.authenticationMethod == NSURLAuthenticationMethodHTTPBasic {
-            showFailure("Ask the host for the current private link and paste it into New Connection.")
-            return completionHandler(.cancelAuthenticationChallenge, nil)
+            let scheme = connection.url.scheme
+            guard space.protocol == scheme || space.protocol == (scheme == "https" ? "wss" : "ws") else {
+                return completionHandler(.cancelAuthenticationChallenge, nil)
+            }
+            if connection.hasToken {
+                showFailure("Ask the host for a new private link or connect with just the address and a sharing password.")
+                return completionHandler(.cancelAuthenticationChallenge, nil)
+            }
+            // WebKit challenges the desktop WebSocket separately from the page.
+            let prompt = NSAlert()
+            prompt.messageText = "Password for \(connection.address)"
+            if challenge.previousFailureCount == 0 {
+                if credentials == nil, let savedReadOnly, connection.pin == pin {
+                    do {
+                        if let password = try connection.viewerPassword(readOnly: savedReadOnly)?.load() {
+                            credentials = URLCredential(user: "voxl", password: password, persistence: .forSession)
+                        }
+                    } catch {
+                        prompt.informativeText = "Couldn’t read the saved password. \(error.localizedDescription)"
+                    }
+                }
+                if let credentials { return completionHandler(.useCredential, credentials) }
+            } else {
+                prompt.informativeText = "Incorrect password. Try again."
+            }
+            prompt.showsSuppressionButton = scheme == "https"
+            prompt.suppressionButton?.title = "Remember in Keychain"
+            prompt.suppressionButton?.state = rememberPassword == false ? .off : .on
+            let password = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+            password.placeholderString = "Enter or paste the sharing password"
+            prompt.accessoryView = password
+            prompt.addButton(withTitle: "Connect")
+            prompt.addButton(withTitle: "Cancel")
+            prompt.window.initialFirstResponder = password
+            prompt.beginSheetModal(for: window) { [weak self] response in
+                guard let self, response == .alertFirstButtonReturn else {
+                    completionHandler(.cancelAuthenticationChallenge, nil)
+                    if response != .abort { self?.close() }
+                    return
+                }
+                self.rememberPassword = prompt.suppressionButton?.state == .on
+                self.credentials = URLCredential(user: "voxl", password: password.stringValue, persistence: .forSession)
+                completionHandler(.useCredential, self.credentials)
+            }
+            return
         }
         completionHandler(.performDefaultHandling, nil)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        switch (response.response as? HTTPURLResponse)?.statusCode {
+        case 403: showFailure("Access denied. Check the address or ask the host for a current private link.")
+        case 429: showFailure("Too many password attempts. Try again in a minute.")
+        default: return decisionHandler(.allow)
+        }
+        decisionHandler(.cancel)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

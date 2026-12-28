@@ -56,12 +56,18 @@ struct SavedLinks {
         return nil
     }
 
-    func save(_ link: String, readOnly: Bool) throws -> String {
+    func save(_ link: String, readOnly: Bool, password: String? = nil) throws -> String {
         guard let connection = Connection(link) else { throw CocoaError(.fileReadCorruptFile) }
         let name = "\(connection.address) · \(readOnly ? "View only" : "Remote control")"
         var saved = try links()
+        let item = connection.viewerPassword(readOnly: readOnly)
+        if let old = saved[name].flatMap(Connection.init)?.viewerPassword(readOnly: readOnly),
+           old != item || password == nil {
+            try old.revoke()
+        }
         saved[name] = link
         try write(saved)
+        if let password { try item?.save(password) }
         return name
     }
 
@@ -73,7 +79,8 @@ struct SavedLinks {
 
     func forget(_ name: String) throws {
         var saved = try links()
-        guard saved.removeValue(forKey: name) != nil else { return }
+        guard let link = saved.removeValue(forKey: name) else { return }
+        try Connection(link)?.viewerPassword(readOnly: Self.details(name).readOnly)?.revoke()
         try write(saved)
     }
 }

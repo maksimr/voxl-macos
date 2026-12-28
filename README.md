@@ -8,7 +8,7 @@ In **Settings → Screen Sharing**, turn on **Start sharing when Voxl opens** to
 
 Turn on **Screen Sharing** in the Voxl menu to share with your saved settings. The menu bar icon is dim when idle. Its lower blocks light up when sharing, a right-pointing chevron lights up when connected to another Mac, and the whole icon lights up when doing both. Turn off **Screen Sharing** to stop. Right-click **Screen Sharing** to disconnect a client by IP address. That client can reconnect while sharing is on.
 
-Click **+** beside **Connections**, paste the private link and click **Connect**. Voxl saves the link after a successful connection. Switch a saved computer on to connect or off to disconnect.
+Click **+** beside **Connections**, paste a private link or enter a host and port, then click **Connect**. For an address, enter the sharing password when prompted. Leave **Remember in Keychain** checked to sign in automatically next time. Switch a saved computer on to connect or off to disconnect.
 
 Click the Voxl menu bar icon to see **Connections**, even when only one viewer is open. Click a connected computer to show its viewer, or right-click it for keyboard and full-screen controls.
 
@@ -19,14 +19,14 @@ Closing Settings leaves sessions running. Turn off **Screen Sharing** to disconn
 **High Quality Retina** is the default. It captures at native resolution up to 4K and targets 60 fps. The encoder starts with a 24 Mbps budget and can raise it to 80 Mbps. It can spend more bits on sudden changes, such as a fast scroll. Actual traffic varies with the screen and can briefly exceed the target. Choose **Standard** for slower connections or lower CPU use. Stop sharing to change quality. Voxl remembers your choice, including for automatic sharing on launch. Switching quality doesn't change the link.
 
 1. Open **Settings → Screen Sharing** or right-click **Screen Sharing** in the Voxl menu and choose **Sharing Settings…**. Pick an address reachable from the other computer, such as your Wi-Fi or VPN address. **This Mac only** limits access to localhost. Voxl listens on TCP port 6901 on the chosen address only.
-2. Turn off **Allow remote control** for view-only sessions. Turn on **Screen Sharing** in the Voxl menu. Allow Screen & System Audio Recording, and Accessibility for remote control, in System Settings → Privacy & Security. Reopen Voxl if macOS asks. Allow local network access and incoming connections if prompted.
+2. Turn off **Allow remote control** for view-only sessions. To allow sign-in by address as well as by link, choose **Set Password…** and enter at least 12 characters. Turn on **Screen Sharing** in the Voxl menu. Allow Screen & System Audio Recording, and Accessibility for remote control, in System Settings → Privacy & Security. Reopen Voxl if macOS asks. Allow local network access and incoming connections if prompted.
 3. Right-click **Screen Sharing** and choose **Copy Link**, or choose **Copy** in sharing settings. Send the same link privately to each viewer. If both machines use Tailscale MagicDNS, you can copy the hostname link in settings instead.
 
-Anyone with the link who can reach this Mac can see the screen, hear system audio and, if enabled, control the Mac while sharing is on. Keep the link out of public posts, browser history on shared devices and request logs. Viewers with control can paste text and images into this Mac, replacing its clipboard contents. Voxl does not send this Mac’s clipboard to viewers. File transfers are disabled.
+Anyone with the link or the sharing password who can reach this Mac can see the screen, hear system audio and, if enabled, control the Mac while sharing is on. Keep the link out of public posts, browser history on shared devices and request logs. Viewers with control can paste text and images into this Mac, replacing its clipboard contents. Voxl does not send this Mac’s clipboard to viewers. File transfers are disabled.
 
 Voxl stores a random token for each address and access mode in an owner-only file under `~/Library/Application Support/Voxl/Links/`. Links survive restarts without a Keychain prompt. A view-only link never grants control. Switching back to a previous address and mode reactivates its link. To invalidate it for everyone, stop sharing, select that address and mode, then choose **Revoke Link…**. Start sharing again to copy a new link. This also replaces the MagicDNS link.
 
-After upgrading from Keychain-based sharing, password access or open access, send viewers the new link once. Voxl leaves old host tokens in Keychain but no longer reads them. Voxl no longer accepts the old password or allows access with just the address.
+Password access is off by default. Voxl stores each sharing password in Keychain for the selected address and access mode. Stop sharing to change or remove it. This does not affect links, and revoking a link does not change the password. Voxl never reuses passwords from older versions. After five failed password attempts from one IP in a minute, Voxl blocks password attempts from that IP for the rest of the minute. Private links still work.
 
 With sharing on, Voxl listens for connections while the display sleeps. The first authenticated viewer wakes the display and starts capture. Voxl keeps the display awake until the last viewer disconnects, then stops capture and lets the display sleep normally. The Mac itself must stay reachable. Waking a locked Mac does not unlock it.
 
@@ -36,9 +36,11 @@ Use a trusted network or VPN, not a public port forward. Voxl doesn't provide a 
 
 ## Connect
 
-Paste the full HTTPS link into a browser or another viewer that supports Voxl’s web client. If the browser warns about the self-signed certificate, compare its SHA-256 fingerprint with the one in the host’s **Screen Sharing** settings before proceeding. Browsers don’t verify the fingerprint in the link automatically.
+For password access, click **+** or press **⌘N**, enter an address like `192.168.1.10:6901` or a MagicDNS name, then click **Connect**. A bare host defaults to HTTPS on port 6901. Compare the SHA-256 fingerprint with the host before choosing **Trust and Connect**. Enter the sharing password, not your Mac login password. Voxl saves the address and verified fingerprint after connecting. With **Remember in Keychain** checked, it also saves the password in this Mac’s Keychain for that connection and access mode. Use the saved computer’s switch under **Connections** to sign in automatically. If the password changes, Voxl asks for the new one. Clearing the checkbox keeps the password out of Keychain. In a browser, open `https://host:6901` and use any username if prompted.
 
-In Voxl, click **+** or press **⌘N**, paste the link and click **Connect**. Voxl checks the certificate against the fingerprint in the link and saves the link in `~/Library/Application Support/Voxl/Connections/links.json` after connecting. Only your account can read the file, but the links are not encrypted. If you previously saved connections in Keychain, add them again once. Voxl no longer reads or deletes those Keychain entries. Next time, switch the computer on under **Connections**. If the host revokes the link, use **+** to connect with its replacement. Right-click a disconnected computer and choose **Forget Connection…** to remove the saved copy. Close the viewer window to disconnect.
+For link access, paste the full HTTPS link into a browser or another viewer that supports Voxl’s web client. If the browser warns about the self-signed certificate, compare its SHA-256 fingerprint with the one in the host’s **Screen Sharing** settings before proceeding. Browsers don’t verify the fingerprint in the link automatically.
+
+In Voxl, click **+** or press **⌘N**, paste the link and click **Connect**. Voxl checks the certificate against the fingerprint in the link and saves the link in `~/Library/Application Support/Voxl/Connections/links.json` after connecting. Only your account can read the file, but the links are not encrypted. If you saved links in Keychain with an older version, add them again once. Voxl no longer reads or deletes those old links. Next time, switch the computer on under **Connections**. If the host revokes the link, use **+** to connect with its replacement. Right-click a disconnected computer and choose **Forget Connection…** to remove the saved connection and its viewer password from this Mac. Close the viewer window to disconnect.
 
 While a controllable desktop has focus, Voxl routes keyboard shortcuts like **⌘Space** to the host. Trackpad swipes between Spaces and full-screen apps stay on the local Mac. Press **Control+Option+Esc** to release the keyboard, then click the desktop to resume. Switching away, disconnecting, or closing the viewer restores local shortcuts. View-only sessions don't capture shortcuts. Accessibility shortcuts and some macOS-reserved combinations stay local.
 
@@ -72,10 +74,16 @@ Run `make init` after cloning and whenever the pinned [tembo/voxl](https://githu
 
 `make clean` deletes `Voxl.app` and all of `.build/`. It leaves the submodule intact.
 
-The build copies the pinned revision to `.build/voxl-src/` and applies three patches there from `HostHelper/Patches/`: `scrolling.patch` for the Retina bitrate settings, `clients.patch` for client tracking and disconnects, and `on-demand.patch` for the macOS capture lifecycle. It links x264 and Opus statically and signs the app locally. Upstream Voxl is MIT licensed. The bundled x264 makes distribution subject to the GPL. See `Voxl.app/Contents/Resources` for licenses.
+The build copies the pinned revision to `.build/voxl-src/` and applies four patches there from `HostHelper/Patches/`: `scrolling.patch` for the Retina bitrate settings, `clients.patch` for client tracking and disconnects, `on-demand.patch` for the macOS capture lifecycle, and `login.patch` for separate link and password access. It links x264 and Opus statically and signs the app locally. Upstream Voxl is MIT licensed. The bundled x264 makes distribution subject to the GPL. See `Voxl.app/Contents/Resources` for licenses.
 
 Run the Swift tests with Xcode Command Line Tools:
 
 ```sh
 make test
+```
+
+After `make build`, run the helper login tests with:
+
+```sh
+X264_STATIC=1 OPUS_STATIC=1 cargo test --locked --release --lib login::tests --manifest-path .build/voxl-src/Cargo.toml --target-dir .build/target
 ```

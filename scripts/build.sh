@@ -13,7 +13,7 @@ src=.build/voxl-src
 rm -rf "$src"
 mkdir -p "$src"
 git -C HostHelper/voxl archive "$revision" | tar -x -C "$src"
-for patch in HostHelper/Patches/{scrolling,clients,on-demand}.patch; do
+for patch in HostHelper/Patches/{scrolling,clients,on-demand,login}.patch; do
     git apply --directory="$src" "$patch"
 done
 mkdir -p "$src/src/bin"

@@ -47,6 +47,34 @@ struct SavedLinksTests {
         assert(Set(remaining) == [view, other] && unchanged.url.query == "token=second")
         assert((try? restored.load(control)) == nil)
         try store.forget(control)
+        let host = UUID().uuidString.lowercased()
+        let address = "https://\(host):6901#sha256=\(pin)"
+        let connection = Connection(address)!
+        let item = connection.viewerPassword(readOnly: true)!
+        let otherMode = connection.viewerPassword(readOnly: false)!
+        defer { try? item.revoke(); try? otherMode.revoke() }
+        let password = "viewer secret \(UUID())"
+        let name = try store.save(address, readOnly: true, password: password)
+        let savedPassword = try restored.load(name).viewerPassword(readOnly: true)?.load()
+        assert(savedPassword == password && !otherMode.isSet)
+        let json = try String(contentsOf: file, encoding: .utf8)
+        assert(!json.contains(password))
+        assert(Connection(link)!.viewerPassword(readOnly: true) == nil)
+        assert(Connection("http://localhost:6901")!.viewerPassword(readOnly: true) == nil)
+        assert(Connection("https://\(host):6902#sha256=\(pin)")!.viewerPassword(readOnly: true) != item)
+        assert(Connection(address.replacingOccurrences(of: pin, with: String(repeating: "b", count: 64)))!
+            .viewerPassword(readOnly: true) != item)
+        _ = try store.save(address, readOnly: true, password: "replacement")
+        assert((try? item.load()) == "replacement")
+        _ = try store.save(address, readOnly: true, password: nil)
+        assert(!item.isSet)
+        _ = try store.save(address, readOnly: true, password: password)
+        _ = try store.save(address, readOnly: false, password: password)
+        try restored.forget(name)
+        assert(!item.isSet && otherMode.isSet)
+        _ = try store.save("https://\(host):6901/?token=private#sha256=\(pin)", readOnly: false)
+        assert(!otherMode.isSet)
+
         try Data([0]).write(to: file)
         assert((try? store.save(link, readOnly: false)) == nil)
         let corrupt = try Data(contentsOf: file)

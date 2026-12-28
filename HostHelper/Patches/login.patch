@@ -1,0 +1,322 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -436,10 +436,10 @@
+     match &login {
+         Some((l, true)) => log::info!(
+             "open {page}?token={} to sign in (the password is {0}; choose one with --basic-auth-password or VOXL_PASSWORD)",
+-            l.password()
++            l.token()
+         ),
+         Some((_, false)) => log::info!(
+-            "login on: sign in at {page} with the password, or open {page}?token=<password>"
++            "login on: use a private link or sign in at {page} if a password is set"
+         ),
+         None => log::info!("login off (--enable-basic-auth=false): anyone who reaches {page} can use this desktop"),
+     }
+--- a/src/login.rs
++++ b/src/login.rs
+@@ -1,17 +1,16 @@
+-//! The login: every request needs voxl's password, except the scripts and assets the page
+-//! loads before it can present one and the health check. A browser signs in at its own
+-//! prompt (HTTP Basic, with any user name unless --basic-auth-user names one) or opens a
+-//! link with the password in `?token=`, which the page passes on to its socket and its
+-//! file requests. Programs send `Authorization: Bearer <password>` or Basic credentials
+-//! (`curl -u :<password>`).
++//! Desktop links and Bearer requests use the token. Only HTTP Basic accepts the
++//! optional sharing password. Standalone voxl defaults to one secret for both.
+
+ use axum::extract::{Query, Request, State};
+ use axum::http::{header, HeaderMap, StatusCode, Uri};
+ use axum::middleware::Next;
+ use axum::response::{IntoResponse, Response};
+ use base64::Engine;
++use parking_lot::Mutex;
+ use std::collections::HashMap;
++use std::net::IpAddr;
+ use std::sync::Arc;
++use std::time::{Duration, Instant};
+
+ /// What the page fetches before it has the password, and the health check.
+ const PUBLIC: &[&str] = &[
+@@ -27,12 +26,20 @@
+ pub struct Login {
+     /// The user name Basic credentials have to carry; any name when `None`.
+     user: Option<String>,
+-    password: String,
++    token: String,
++    password: Option<String>,
++    failures: Mutex<HashMap<IpAddr, (Instant, u8)>>,
+ }
+
+ impl Login {
+-    pub fn new(user: Option<String>, password: String) -> Self {
+-        Login { user, password }
++    fn new(user: Option<String>, token: String, password: Option<String>) -> Self {
++        assert!(!token.is_empty());
++        Login {
++            user,
++            token,
++            password,
++            failures: Mutex::default(),
++        }
+     }
+
+     /// From --enable-basic-auth (on unless false), --basic-auth-user and the password:
+@@ -43,6 +50,13 @@
+         if !crate::truthy(a.get("enable-basic-auth"), true) {
+             return None;
+         }
++        if let Some(token) = a.get("link-token") {
++            let password = a
++                .get("basic-auth-password")
++                .filter(|p| !p.is_empty())
++                .cloned();
++            return Some((Login::new(None, token.clone(), password), false));
++        }
+         let given = a
+             .get("basic-auth-password")
+             .cloned()
+@@ -52,17 +66,25 @@
+         let generated = given.is_none();
+         let password = given.unwrap_or_else(random_password);
+         let user = a.get("basic-auth-user").filter(|u| !u.is_empty()).cloned();
+-        Some((Login::new(user, password), generated))
++        Some((
++            Login::new(user, password.clone(), Some(password)),
++            generated,
++        ))
+     }
+
+-    pub fn password(&self) -> &str {
+-        &self.password
++    pub fn token(&self) -> &str {
++        &self.token
+     }
+
+     /// Whether a request to `uri` with these headers may go through.
+-    fn admits(&self, uri: &Uri, headers: &HeaderMap) -> bool {
+-        if PUBLIC.contains(&uri.path()) {
+-            return true;
++    fn admits(&self, uri: &Uri, headers: &HeaderMap, peer: IpAddr) -> Result<(), StatusCode> {
++        if PUBLIC.contains(&uri.path())
++            || Query::<HashMap<String, String>>::try_from_uri(uri)
++                .ok()
++                .and_then(|q| q.0.get("token").cloned())
++                .is_some_and(|t| same(&t, &self.token))
++        {
++            return Ok(());
+         }
+         let authorization = headers
+             .get(header::AUTHORIZATION)
+@@ -70,22 +92,47 @@
+             .and_then(|v| v.trim().split_once(' '));
+         if let Some((scheme, credentials)) = authorization {
+             let credentials = credentials.trim();
+-            if scheme.eq_ignore_ascii_case("bearer") && same(credentials, &self.password) {
+-                return true;
++            if scheme.eq_ignore_ascii_case("bearer") && same(credentials, &self.token) {
++                return Ok(());
+             }
+-            if scheme.eq_ignore_ascii_case("basic") && self.basic(credentials) {
+-                return true;
++            if let Some(password) = &self.password {
++                if scheme.eq_ignore_ascii_case("basic") {
++                    return self.check_password(peer, credentials, password);
++                }
+             }
+         }
+-        Query::<HashMap<String, String>>::try_from_uri(uri)
+-            .ok()
+-            .and_then(|q| q.0.get("token").map(|t| same(t, &self.password)))
+-            .unwrap_or(false)
++        Err(if self.password.is_some() {
++            StatusCode::UNAUTHORIZED
++        } else {
++            StatusCode::FORBIDDEN
++        })
+     }
+
++    fn check_password(
++        &self,
++        peer: IpAddr,
++        encoded: &str,
++        password: &str,
++    ) -> Result<(), StatusCode> {
++        let mut failures = self.failures.lock();
++        failures.retain(|_, (start, _)| start.elapsed() < Duration::from_secs(60));
++        if failures.get(&peer).is_some_and(|(_, count)| *count >= 5) {
++            return Err(StatusCode::TOO_MANY_REQUESTS);
++        }
++        if self.basic(encoded, password) {
++            failures.remove(&peer);
++            return Ok(());
++        }
++        failures
++            .entry(peer)
++            .or_insert_with(|| (Instant::now(), 0))
++            .1 += 1;
++        Err(StatusCode::UNAUTHORIZED)
++    }
++
+     /// Basic credentials (`user:password` in base64) with the password and, if one is
+     /// set, the user name.
+-    fn basic(&self, encoded: &str) -> bool {
++    fn basic(&self, encoded: &str, expected: &str) -> bool {
+         let Some(decoded) = base64::engine::general_purpose::STANDARD
+             .decode(encoded)
+             .ok()
+@@ -97,7 +144,7 @@
+             return false;
+         };
+         let user_ok = self.user.as_deref().is_none_or(|u| same(user, u));
+-        same(password, &self.password) && user_ok
++        same(password, expected) && user_ok
+     }
+ }
+
+@@ -117,11 +164,26 @@
+     bytes.iter().map(|b| format!("{b:02x}")).collect()
+ }
+
+-/// Middleware for every route: answers 401 with a Basic challenge, so a browser asks
+-/// for the password, instead of running the handler for a request without it.
++/// Challenge for Basic credentials only when password access is enabled.
+ pub async fn check(State(login): State<Arc<Login>>, req: Request, next: Next) -> Response {
+-    if login.admits(req.uri(), req.headers()) {
+-        return next.run(req).await;
++    // The TLS listener supplies the socket IP, never a forwarded header.
++    let peer = req
++        .extensions()
++        .get::<IpAddr>()
++        .copied()
++        .unwrap_or([127, 0, 0, 1].into());
++    match login.admits(req.uri(), req.headers(), peer) {
++        Ok(()) => return next.run(req).await,
++        Err(StatusCode::UNAUTHORIZED) => (),
++        Err(StatusCode::TOO_MANY_REQUESTS) => {
++            return (
++                StatusCode::TOO_MANY_REQUESTS,
++                [(header::RETRY_AFTER, "60")],
++                "Too many password attempts. Try again in a minute.",
++            )
++                .into_response()
++        }
++        Err(status) => return (status, "Ask the host for a current private link.").into_response(),
+     }
+     log::debug!("no password: {} {}", req.method(), req.uri().path());
+     (
+@@ -130,8 +192,7 @@
+             header::WWW_AUTHENTICATE,
+             r#"Basic realm="voxl", charset="UTF-8""#,
+         )],
+-        "voxl needs its password: open the link voxl printed when it started, sign in when \
+-         the browser asks, or send Authorization: Bearer <password>",
++        "Enter the sharing password or use a private link.",
+     )
+         .into_response()
+ }
+@@ -146,7 +207,9 @@
+         if let Some(a) = authorization {
+             headers.insert(header::AUTHORIZATION, HeaderValue::from_str(a).unwrap());
+         }
+-        login.admits(&uri.parse().unwrap(), &headers)
++        login
++            .admits(&uri.parse().unwrap(), &headers, [127, 0, 0, 1].into())
++            .is_ok()
+     }
+
+     fn basic(user_password: &str) -> String {
+@@ -160,12 +223,72 @@
+     fn with_random_password(user: Option<&str>) -> (Login, String) {
+         let password = random_password();
+         (
+-            Login::new(user.map(str::to_string), password.clone()),
++            Login::new(
++                user.map(str::to_string),
++                password.clone(),
++                Some(password.clone()),
++            ),
+             password,
+         )
+     }
+
+     #[test]
++    fn desktop_credentials_are_independent() {
++        let login = |token: &str, password: &str| {
++            Login::from_args(&HashMap::from([
++                ("link-token".into(), token.into()),
++                ("basic-auth-password".into(), password.into()),
++            ]))
++            .unwrap()
++            .0
++        };
++        let first = login("link", "secret");
++        let changed = login("link", "other");
++        let revoked = login("new", "secret");
++        let disabled = login("link", "");
++        for path in ["/", "/ws"] {
++            let url = format!("{path}?token=link");
++            let auth = basic("voxl:secret");
++            assert!(admitted(&first, path, Some(&auth)));
++            assert!(admitted(&first, &url, None));
++            assert!(admitted(&first, path, Some("Bearer link")));
++            assert!(!admitted(&first, path, Some("Bearer secret")));
++            assert!(!admitted(&first, &format!("{path}?token=secret"), None));
++            assert!(!admitted(&first, path, Some(&basic(":link"))));
++            assert!(!admitted(&changed, path, Some(&auth)));
++            assert!(admitted(&changed, &url, None));
++            assert!(admitted(&revoked, path, Some(&auth)));
++            assert!(!admitted(&revoked, &url, None));
++            assert!(admitted(&disabled, &url, None));
++            assert!(!admitted(&disabled, path, Some(&auth)));
++            assert!(!admitted(&disabled, path, Some(&basic(":"))));
++            assert!(!admitted(&disabled, path, None));
++        }
++    }
++
++    #[test]
++    fn limits_only_failed_basic_logins_from_the_same_peer() {
++        let login = Login::new(None, "link".into(), Some("secret".into()));
++        let peer = [127, 0, 0, 1].into();
++        let request = |ip, password: &str| {
++            let mut headers = HeaderMap::new();
++            headers.insert(
++                header::AUTHORIZATION,
++                basic(&format!(":{password}")).parse().unwrap(),
++            );
++            login.admits(&Uri::from_static("/"), &headers, ip)
++        };
++        for _ in 0..5 {
++            assert_eq!(request(peer, "bad"), Err(StatusCode::UNAUTHORIZED));
++        }
++        assert_eq!(request(peer, "secret"), Err(StatusCode::TOO_MANY_REQUESTS));
++        assert!(request([127, 0, 0, 2].into(), "secret").is_ok());
++        assert!(admitted(&login, "/ws?token=link", None));
++        login.failures.lock().get_mut(&peer).unwrap().0 -= Duration::from_secs(61);
++        assert!(request(peer, "secret").is_ok());
++    }
++
++    #[test]
+     fn requests_without_the_password_are_refused() {
+         let (login, pw) = with_random_password(None);
+         let wrong = &pw[1..];
+@@ -250,7 +373,7 @@
+         let given = random_password();
+         let (login, generated) =
+             Login::from_args(&args(&[("basic-auth-password", &given)])).unwrap();
+-        assert_eq!((login.password(), generated), (given.as_str(), false));
++        assert_eq!((login.token(), generated), (given.as_str(), false));
+         // Without a password from the environment, an empty one counts as none and each
+         // start makes up a different one.
+         if std::env::var_os("VOXL_PASSWORD").is_none()
+@@ -259,8 +382,8 @@
+             let (a, generated) = Login::from_args(&args(&[("basic-auth-password", "")])).unwrap();
+             let (b, _) = Login::from_args(&args(&[])).unwrap();
+             assert!(generated);
+-            assert_eq!(a.password().len(), 32);
+-            assert_ne!(a.password(), b.password());
++            assert_eq!(a.token().len(), 32);
++            assert_ne!(a.token(), b.token());
+         }
+     }
+ }

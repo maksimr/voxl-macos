@@ -28,7 +28,7 @@ struct SettingsView: View {
             Divider()
             switch menu.tab {
             case .general: LoginSettings()
-            case .sharing: Sharing(host: host).frame(height: 350)
+            case .sharing: Sharing(host: host).frame(height: 430)
             }
         }
         .navigationTitle(menu.tab.rawValue)
@@ -63,6 +63,10 @@ struct CopyLinkButton: View {
 private struct Sharing: View {
     @ObservedObject var host: Host
     @ViewState private var confirmRevocation = false
+    @ViewState private var editingPassword = false
+    @ViewState private var removingPassword = false
+    @ViewState private var password = ""
+    @ViewState private var confirmation = ""
 
     var body: some View {
         Form {
@@ -98,6 +102,22 @@ private struct Sharing: View {
                 Toggle("Allow remote control", isOn: $host.control)
             }
             .disabled(host.running)
+            Section("Password Access") {
+                LabeledContent(host.hasPassword ? "\(host.address):6901" : "Off") {
+                    if host.hasPassword {
+                        Button("Remove…") { removingPassword = true }
+                            .confirmationDialog("Remove the sharing password for \(host.address)?",
+                                                isPresented: $removingPassword, titleVisibility: .visible) {
+                                Button("Remove Password", role: .destructive) {
+                                    do { try host.setPassword(nil) }
+                                    catch { NSAlert(error: error).runModal() }
+                                }
+                            } message: { Text("The private link will still work.") }
+                    }
+                    Button(host.hasPassword ? "Change Password…" : "Set Password…") { editingPassword = true }
+                }
+                .disabled(host.running || host.address.isEmpty)
+            }
             Section("Private Link") {
                 Text(host.control ? "Anyone with the link can see and control this Mac and hear system audio while you share."
                                   : "Anyone with the link can see your screen and hear system audio while you share.")
@@ -107,7 +127,7 @@ private struct Sharing: View {
                     if let name = host.magicDNSName {
                         LabeledContent("Tailscale MagicDNS: \(name)") { CopyLinkButton { link.url(for: name) } }
                     }
-                    Text("Verify this SHA-256 fingerprint in the browser:\n\(link.fingerprint)")
+                    Text("Verify this SHA-256 fingerprint with the viewer:\n\(link.fingerprint)")
                         .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if !host.running {
@@ -126,6 +146,28 @@ private struct Sharing: View {
             .labelStyle(.titleOnly)
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $editingPassword, onDismiss: { password = ""; confirmation = "" }) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(host.hasPassword ? "Change Password" : "Set Password").font(.title2.bold())
+                Text("Voxl saves this password in Keychain for \(host.control ? "remote control" : "view only") at \(host.address). Private links still work without it.")
+                    .foregroundStyle(.secondary)
+                SecureField("New password (at least 12 characters)", text: $password)
+                SecureField("Confirm password", text: $confirmation)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { editingPassword = false }.keyboardShortcut(.cancelAction)
+                    Button("Save") {
+                        do {
+                            try host.setPassword(password)
+                            editingPassword = false
+                        } catch { NSAlert(error: error).runModal() }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(host.running || !HostPassword.isValid(password) || password != confirmation)
+                }
+            }
+            .padding(20).frame(width: 380)
+        }
     }
 }
 

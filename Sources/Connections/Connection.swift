@@ -37,6 +37,18 @@ struct Connection: Equatable {
         self.address = "\(host):\(url.port ?? (url.scheme == "https" ? 443 : 80))"
     }
 
+    var hasToken: Bool {
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        return query?.contains(where: { $0.name == "token" }) == true
+    }
+
+    func viewerPassword(readOnly: Bool) -> KeychainPassword? {
+        guard url.scheme == "https", !hasToken else { return nil }
+        let mode = readOnly ? "view" : "control"
+        return KeychainPassword(service: "local.voxl.desktop.viewer-password",
+                                account: "\(address)/\(mode)/\(pin ?? "system")", label: "Voxl Viewer: \(address)")
+    }
+
     func link(trustedPin: String? = nil) -> String {
         guard let hash = pin ?? trustedPin else { return url.absoluteString }
         return url.absoluteString + "#sha256=\(hash)"

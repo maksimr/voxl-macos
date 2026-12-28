@@ -4,8 +4,9 @@ import SystemConfiguration
 
 @MainActor
 final class Host: NSObject, NSApplicationDelegate, ObservableObject {
-    @Published var address = "" { didSet { saveSharingSettings() } }
-    @Published var control = true { didSet { saveSharingSettings() } }
+    @Published var address = "" { didSet { accessChanged() } }
+    @Published var control = true { didSet { accessChanged() } }
+    @Published private(set) var hasPassword = false
     @Published var highQualityRetina = true { didSet { saveSharingSettings() } }
     @Published var shareOnLaunch = false { didSet { saveSharingSettings() } }
     @Published private(set) var networks: [String] = []
@@ -39,6 +40,21 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
             shareOnLaunch = settings["shareOnLaunch"] as? Bool ?? false
         }
         super.init()
+        hasPassword = !address.isEmpty && password.isSet
+    }
+
+    private var password: HostPassword { HostPassword(address: address, control: control) }
+
+    private func accessChanged() {
+        hasPassword = !address.isEmpty && password.isSet
+        saveSharingSettings()
+    }
+
+    func setPassword(_ value: String?) throws {
+        guard !running, !address.isEmpty else { return }
+        if let value { try password.save(value) }
+        else { try password.revoke() }
+        hasPassword = value != nil
     }
 
     private var hostToken: HostToken { HostToken(address: address, control: control) }
@@ -151,9 +167,18 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
             message = "Sharing didn’t start. Couldn’t access the private link: \(error.localizedDescription)"
             return
         }
-        process.environment = ["VOXL_PASSWORD": token, "VOXL_TLS_DIR": directory.path,
-                               "HOME": NSHomeDirectory(), "RUST_LOG": "info"]
-        process.standardInput = Pipe()
+        let login: Data
+        do {
+            let secret = try password.load()
+            hasPassword = secret != nil
+            login = try JSONEncoder().encode([token, secret ?? ""]) + Data([0x0a])
+        } catch {
+            message = "Sharing didn’t start. Couldn’t read the sharing password from Keychain: \(error.localizedDescription)"
+            return
+        }
+        process.environment = ["VOXL_TLS_DIR": directory.path, "HOME": NSHomeDirectory(), "RUST_LOG": "info"]
+        let input = Pipe()
+        process.standardInput = input
         let log = Pipe()
         process.standardError = log
         server = process
@@ -168,6 +193,7 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
             }
             do {
                 try process.run()
+                try input.fileHandleForWriting.write(contentsOf: login)
             } catch {
                 stop()
                 message = error.localizedDescription
