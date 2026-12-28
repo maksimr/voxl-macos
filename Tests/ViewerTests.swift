@@ -15,29 +15,36 @@ struct ViewerTests {
         assert(window.isVisible)
         app.activate(ignoringOtherApps: true)
         web.loadHTMLString("""
-            <div id="status"></div><div id="tools"></div>
+            <div id="status" style="display:none"></div><div id="tools"></div>
             <button id="fs-btn" style="position:fixed;inset:0"
                     onclick="document.documentElement.requestFullscreen()">Full screen</button>
             """, baseURL: viewer.connection.url)
 
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(10))
-            fatalError("Viewer did not enter and exit native full screen")
-        }
-        Task { @MainActor in
-            while web.isLoading || !window.isKeyWindow { try? await Task.sleep(for: .milliseconds(20)) }
-            let center = NotificationCenter.default
-            let entered = center.notifications(named: NSWindow.didEnterFullScreenNotification, object: window)
+            @MainActor func waitFor(_ phase: String, until ready: () async -> Bool) async {
+                let deadline = ContinuousClock.now + .seconds(10)
+                while !(await ready()) {
+                    if ContinuousClock.now >= deadline { fatalError("Timed out waiting for \(phase)") }
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+            }
+            // The connected message confirms that the injected script installed the click handler.
+            await waitFor("the viewer script") { viewer.status == .connected }
+            await waitFor("the viewer window to become key") { window.isKeyWindow }
+            let indicator = "document.getElementById('fs-btn').classList.contains('on')"
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 app.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: 200, y: 200), modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                     context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
             }
-            for await _ in entered { break }
+            await waitFor("native full-screen entry") {
+                (try? await web.evaluateJavaScript(indicator) as? Bool) == true
+            }
             assert(window.styleMask.contains(.fullScreen) && web.window === window)
-            let exited = center.notifications(named: NSWindow.didExitFullScreenNotification, object: window)
             viewer.toggleFullScreen()
-            for await _ in exited { break }
+            await waitFor("native full-screen exit") {
+                (try? await web.evaluateJavaScript(indicator) as? Bool) == false
+            }
             assert(!window.styleMask.contains(.fullScreen) && web.window === window)
             viewer.close()
             exit(0)
