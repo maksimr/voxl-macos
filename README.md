@@ -68,14 +68,15 @@ The GitHub build is ad hoc signed and not notarized. If macOS blocks the first l
 
 ## Publish a release
 
-Choose a stable version and push an annotated tag on the commit to release:
+Start with a clean `main` that matches `origin/main`. Run one of these commands to create and push an annotated tag:
 
 ```sh
-git tag -a v0.1.0 -m "Voxl 0.1.0"
-git push origin v0.1.0
+make release:patch  # v1.2.3 → v1.2.4
+make release:minor  # v1.2.3 → v1.3.0
+make release:major  # v1.2.3 → v2.0.0
 ```
 
-GitHub Actions tests the tagged commit and publishes `Voxl-0.1.0.dmg` with release notes. The app version comes from the tag without the `v`, and its build number is the workflow run number. Local builds use the nearest stable tag on the first-parent history, or `0.0.0` before the first release, with build number `1`.
+For the first release, `make release:minor` starts at `v0.1.0`. The command fetches tags and refuses to release the same commit twice. It pushes only the new tag. GitHub Actions tests the tagged commit and publishes the versioned DMG with release notes. The app version comes from the tag without the `v`, and its build number is the workflow run number. Local builds use the nearest stable tag on the first-parent history, or `0.0.0` before the first release, with build number `1`.
 
 ## Build locally
 
