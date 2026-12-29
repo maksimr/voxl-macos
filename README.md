@@ -10,7 +10,7 @@ Turn on **Screen Sharing** in the Voxl menu to share with your saved settings. T
 
 Click **+** beside **Connections**, paste a private link or enter a host and port, then click **Connect**. For an address, enter the sharing password when prompted. Leave **Remember in Keychain** checked to sign in automatically next time. Switch a saved computer on to connect or off to disconnect.
 
-Click the Voxl menu bar icon to see **Connections**, even when only one viewer is open. Click a connected computer to show its viewer, or right-click it for quality, keyboard and full-screen controls.
+Click the Voxl menu bar icon to see **Connections**, even when only one viewer is open. Viewers switch to full screen once connected. Click a connected computer to show its viewer, or right-click it for quality, keyboard and full-screen controls.
 
 Right-click a connected computer and choose **Quality → Standard** or **High Quality Retina**. Only that viewer reconnects. Voxl remembers the choice on this Mac for that host and port. Choose **Host Default** to follow the host’s setting again. The saved link stays the same. The host must run a version of Voxl that supports per-viewer quality.
 

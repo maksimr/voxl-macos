@@ -53,7 +53,10 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
             } else if status == .connected { status = .reconnecting }
         }
         web.onConnected = { [weak self] readOnly in
-            guard let self, savedReadOnly == nil || rememberPassword != nil else { return }
+            guard let self else { return }
+            // Wait for the first connection so password and error sheets don't open mid-transition.
+            if !window.styleMask.contains(.fullScreen) { toggleFullScreen() }
+            guard savedReadOnly == nil || rememberPassword != nil else { return }
             onSave?(readOnly, self.link, rememberPassword == true ? credentials?.password : nil)
         }
         web.navigationDelegate = self

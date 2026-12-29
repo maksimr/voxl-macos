@@ -32,6 +32,14 @@ struct ViewerTests {
             await waitFor("the viewer script") { viewer.status == .connected }
             await waitFor("the viewer window to become key") { window.isKeyWindow }
             let indicator = "document.getElementById('fs-btn').classList.contains('on')"
+            await waitFor("full screen on first connection") {
+                (try? await web.evaluateJavaScript(indicator) as? Bool) == true
+            }
+            assert(window.styleMask.contains(.fullScreen) && web.window === window)
+            viewer.toggleFullScreen()
+            await waitFor("exit from the default full screen") {
+                (try? await web.evaluateJavaScript(indicator) as? Bool) == false
+            }
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 app.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: 200, y: 200), modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
