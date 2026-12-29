@@ -14,11 +14,12 @@ struct ViewerTests {
         viewer.show()
         assert(window.isVisible)
         app.activate(ignoringOtherApps: true)
-        web.loadHTMLString("""
+        let page = """
             <div id="status" style="display:none"></div><div id="tools"></div>
             <button id="fs-btn" style="position:fixed;inset:0"
                     onclick="document.documentElement.requestFullscreen()">Full screen</button>
-            """, baseURL: viewer.connection.url)
+            """
+        web.loadHTMLString(page, baseURL: viewer.connection.url)
 
         Task { @MainActor in
             @MainActor func waitFor(_ phase: String, until ready: () async -> Bool) async {
@@ -36,6 +37,12 @@ struct ViewerTests {
                 (try? await web.evaluateJavaScript(indicator) as? Bool) == true
             }
             assert(window.styleMask.contains(.fullScreen) && web.window === window)
+            // Changing quality reloads the page.
+            web.loadHTMLString(page.replacingOccurrences(of: "<button", with: "<button data-reloaded"),
+                               baseURL: viewer.connection.url)
+            await waitFor("the full-screen indicator after a reload") {
+                (try? await web.evaluateJavaScript("!!document.querySelector('[data-reloaded].on')") as? Bool) == true
+            }
             viewer.toggleFullScreen()
             await waitFor("exit from the default full screen") {
                 (try? await web.evaluateJavaScript(indicator) as? Bool) == false

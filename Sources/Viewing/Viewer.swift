@@ -95,6 +95,10 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
         web?.setCapture(false)
     }
 
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        web?.setFullScreenIndicator(window.styleMask.contains(.fullScreen))
+    }
+
     func windowWillClose(_ notification: Notification) {
         if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .abort) }
         web?.setCapture(false)
