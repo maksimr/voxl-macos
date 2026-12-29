@@ -13,6 +13,7 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private(set) var status: Status = .connecting
     private(set) var readOnly = true
     var sendShortcuts = true { didSet { web?.sendShortcuts = sendShortcuts } }
+    var stretchInFullScreen = false { didSet { updateFullScreen() } }
     var quality: ViewerQuality {
         didSet {
             guard quality != oldValue else { return }
@@ -23,6 +24,8 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     }
     var onClose: (() -> Void)?
     private let window: NSWindow
+    // The style mask changes before AppKit finishes the full-screen transition.
+    private var isFullScreen = false { didSet { updateFullScreen() } }
     private weak var web: DesktopView?
     let connection: Connection
     private var pin: String?
@@ -76,11 +79,11 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     func close() { window.close() }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
-        web?.setFullScreenIndicator(true)
+        isFullScreen = true
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
-        web?.setFullScreenIndicator(false)
+        isFullScreen = false
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -96,7 +99,11 @@ final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        web?.setFullScreenIndicator(window.styleMask.contains(.fullScreen))
+        updateFullScreen()
+    }
+
+    private func updateFullScreen() {
+        web?.setFullScreen(isFullScreen, stretch: stretchInFullScreen)
     }
 
     func windowWillClose(_ notification: Notification) {

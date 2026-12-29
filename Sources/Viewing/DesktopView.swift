@@ -62,9 +62,15 @@ final class DesktopView: WKWebView {
         self.init(frame: frame, configuration: config)
     }
 
-    func setFullScreenIndicator(_ enabled: Bool) {
-        evaluateJavaScript("document.getElementById('fs-btn')?.classList.toggle('on', \(enabled))",
-                           in: nil, in: .defaultClient, completionHandler: nil)
+    func setFullScreen(_ enabled: Bool, stretch: Bool) {
+        evaluateJavaScript("""
+            {
+                document.getElementById('fs-btn')?.classList.toggle('on', \(enabled));
+                const surface = document.getElementById('surface');
+                // Leave the host's fitted width and height intact when stretching.
+                if (surface) surface.style.minWidth = surface.style.minHeight = \(enabled && stretch) ? '100%' : '';
+            }
+            """, in: nil, in: .defaultClient, completionHandler: nil)
     }
 
     func setCapture(_ requested: Bool) {

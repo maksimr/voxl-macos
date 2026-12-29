@@ -272,6 +272,7 @@ private struct OutgoingRow: View {
                 .pickerStyle(.menu)
                 .disabled(viewer.status != .connected)
                 Toggle("Send Keyboard Shortcuts", isOn: $viewer.sendShortcuts).disabled(viewer.readOnly)
+                Toggle("Stretch in Full Screen", isOn: $viewer.stretchInFullScreen)
                 Button("Toggle Full Screen") { show(); viewer.toggleFullScreen() }
             }
             Toggle("Connection to \(viewer.connection.address)", isOn: Binding(get: { true }, set: { if !$0 { viewer.close() } }))

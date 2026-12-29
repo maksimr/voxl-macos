@@ -15,6 +15,8 @@ struct ViewerTests {
         assert(window.isVisible)
         app.activate(ignoringOtherApps: true)
         let page = """
+            <style>html, body { height: 100%; margin: 0 }</style>
+            <div id="surface" style="width: 80vw; height: 60vh"></div>
             <div id="status" style="display:none"></div><div id="tools"></div>
             <button id="fs-btn" style="position:fixed;inset:0"
                     onclick="document.documentElement.requestFullscreen()">Full screen</button>
@@ -37,16 +39,26 @@ struct ViewerTests {
                 (try? await web.evaluateJavaScript(indicator) as? Bool) == true
             }
             assert(window.styleMask.contains(.fullScreen) && web.window === window)
+            let fillsScreen = "surface.offsetWidth === innerWidth && surface.offsetHeight === innerHeight"
+            let fitted = "surface.offsetWidth < innerWidth && surface.offsetHeight < innerHeight"
+            let initiallyFitted = try! await web.evaluateJavaScript(fitted) as! Bool
+            assert(initiallyFitted)
+            viewer.stretchInFullScreen = true
+            await waitFor("the desktop to fill the viewer") {
+                (try? await web.evaluateJavaScript(fillsScreen) as? Bool) == true
+            }
             // Changing quality reloads the page.
             web.loadHTMLString(page.replacingOccurrences(of: "<button", with: "<button data-reloaded"),
                                baseURL: viewer.connection.url)
-            await waitFor("the full-screen indicator after a reload") {
-                (try? await web.evaluateJavaScript("!!document.querySelector('[data-reloaded].on')") as? Bool) == true
+            await waitFor("the full-screen indicator and stretched desktop after a reload") {
+                (try? await web.evaluateJavaScript("!!document.querySelector('[data-reloaded].on') && \(fillsScreen)") as? Bool) == true
             }
             viewer.toggleFullScreen()
             await waitFor("exit from the default full screen") {
                 (try? await web.evaluateJavaScript(indicator) as? Bool) == false
             }
+            let restored = try! await web.evaluateJavaScript(fitted) as! Bool
+            assert(restored)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 app.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: 200, y: 200), modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
