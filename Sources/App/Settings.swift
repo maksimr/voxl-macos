@@ -62,6 +62,7 @@ struct CopyLinkButton: View {
 
 private struct Sharing: View {
     @ObservedObject var host: Host
+    @ViewState private var magicDNSName: String?
     @ViewState private var confirmRevocation = false
     @ViewState private var editingPassword = false
     @ViewState private var removingPassword = false
@@ -86,12 +87,12 @@ private struct Sharing: View {
                     .help("Share this Mac whenever Voxl launches, including at login.")
             }
             Section {
-                Picker("Address", selection: $host.address) {
+                Picker("Link Address", selection: $host.address) {
                     if !host.networks.contains(host.address) {
                         Text("\(host.address) (offline)").tag(host.address)
                     }
                     ForEach(host.networks, id: \.self) { ip in
-                        Text(ip == "127.0.0.1" ? "This Mac only" : ip).tag(ip)
+                        Text(ip).tag(ip)
                     }
                 }
                 Picker("Default Quality", selection: $host.highQualityRetina) {
@@ -100,6 +101,8 @@ private struct Sharing: View {
                 }
                 .help("Viewers can override this default. High Quality Retina targets up to 4K at 60 fps. Stop sharing to change the default.")
                 Toggle("Allow remote control", isOn: $host.control)
+            } footer: {
+                Text("Voxl listens on all IPv4 interfaces, regardless of the link address.")
             }
             .disabled(host.running)
             Section("Password Access") {
@@ -124,7 +127,13 @@ private struct Sharing: View {
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let link = host.link {
                     LabeledContent(host.address) { CopyLinkButton { link.url(for: host.address) } }
-                    if let name = host.magicDNSName {
+                        .onDisappear { magicDNSName = nil }
+                        .task(id: host.networks) {
+                            let address = host.address
+                            let name = await Task.detached { Host.magicDNSName(for: address) }.value
+                            if !Task.isCancelled { magicDNSName = name }
+                        }
+                    if let name = magicDNSName {
                         LabeledContent("Tailscale MagicDNS: \(name)") { CopyLinkButton { link.url(for: name) } }
                     }
                     Text("Verify this SHA-256 fingerprint with the viewer:\n\(link.fingerprint)")

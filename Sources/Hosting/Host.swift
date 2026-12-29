@@ -12,7 +12,6 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var networks: [String] = []
     @Published private(set) var running = false
     @Published private(set) var link: SharingLink?
-    @Published private(set) var magicDNSName: String?
     @Published private(set) var message = ""
     @Published private(set) var clients: [UInt64: String] = [:] {
         didSet {
@@ -90,7 +89,6 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func refreshNetworks() {
-        guard !running else { return }
         networks = Self.addresses()
         if address.isEmpty { address = networks.first ?? "" }
     }
@@ -113,24 +111,23 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         return result + ["127.0.0.1"]
     }
 
-    nonisolated static func magicDNSNames(for address: String) -> [String] {
+    nonisolated static func magicDNSName(for address: String) -> String? {
         // Only trust reverse DNS on the service using Tailscale's MagicDNS resolver.
         guard let store = SCDynamicStoreCreate(nil, "Voxl" as CFString, nil, nil),
               let services = SCDynamicStoreCopyMultiple(store, nil, ["State:/Network/Service/.*/IPv4"] as CFArray) as? [String: [String: Any]],
               let key = services.first(where: { ($0.value["Addresses"] as? [String])?.contains(address) == true })?.key,
               let dns = SCDynamicStoreCopyValue(store, (key.dropLast(4) + "DNS") as CFString) as? [String: Any],
               let servers = dns["ServerAddresses"] as? [String], servers.contains("100.100.100.100"),
-              let name = Foundation.Host(address: address).name else { return [] }
-        return allowedNames(name)
+              let name = Foundation.Host(address: address).name else { return nil }
+        return shortName(name)
     }
 
-    nonisolated static func allowedNames(_ name: String) -> [String] {
-        // --allowed-hosts treats commas, leading dots and wildcards specially.
+    nonisolated static func shortName(_ name: String) -> String? {
         let full = name.hasSuffix(".") ? String(name.dropLast()) : name
         guard full.utf8.count <= 253,
               full.wholeMatch(of: #/[a-zA-Z0-9-]+(?:[.][a-zA-Z0-9-]+)+/#) != nil,
-              inet_addr(full) == INADDR_NONE else { return [] }
-        return [String(full.prefix { $0 != "." }), full]
+              inet_addr(full) == INADDR_NONE else { return nil }
+        return String(full.prefix { $0 != "." })
     }
 
     var clipboardArgument: String {
@@ -141,13 +138,14 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         highQualityRetina ? "--default-quality=retina" : "--default-quality=standard"
     }
 
+    var startArguments: [String]? {
+        guard server == nil, !address.isEmpty else { return nil }
+        return ["--addr=0.0.0.0", "--allowed-hosts=*", "--port=6901", "--tls", "--read-only=\(!control)",
+                "--file-transfers=none", clipboardArgument, qualityArgument]
+    }
+
     func start() {
-        guard server == nil, !address.isEmpty else { return }
-        guard networks.contains(address) else {
-            message = "Sharing didn’t start. The saved address is unavailable."
-            return
-        }
-        let address = self.address
+        guard let arguments = startArguments else { return }
         let readOnly = !control
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
             message = "Allow Voxl in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen Voxl."
@@ -156,8 +154,7 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         let directory = URL.applicationSupportDirectory.appending(path: "Voxl/\(address)")
         let process = Process()
         process.executableURL = Bundle.main.bundleURL.appending(path: "Contents/Helpers/voxl-host")
-        process.arguments = ["--addr=\(address)", "--port=6901", "--tls", "--read-only=\(readOnly)",
-                             "--file-transfers=none", clipboardArgument, qualityArgument]
+        process.arguments = arguments
         let token: String
         do {
             token = try hostToken.loadOrCreate()
@@ -183,12 +180,7 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         running = true
         message = "Starting screen sharing…"
         Task {
-            let names = await Task.detached { Self.magicDNSNames(for: address) }.value
             guard server === process else { return }
-            if let short = names.first {
-                process.arguments?.append("--allowed-hosts=\(names.joined(separator: ","))")
-                magicDNSName = short
-            }
             do {
                 try process.run()
                 try input.fileHandleForWriting.write(contentsOf: login)
@@ -210,7 +202,7 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
                         message = "Grant Screen Recording permission in System Settings, then reopen Voxl."
                         return
                     }
-                    if line.contains("listening on https://\(address):6901") {
+                    if line.contains("listening on https://0.0.0.0:6901") {
                         let fingerprint = try Connection.fingerprint(pem: directory.appending(path: "voxl-tls.pem"))
                         link = SharingLink(token: token, fingerprint: fingerprint)
                         message = needsAccess && !readOnly ? "Allow Voxl in Privacy & Security → Accessibility for remote control." : ""
@@ -245,7 +237,6 @@ final class Host: NSObject, NSApplicationDelegate, ObservableObject {
         clients.removeAll()
         running = false
         link = nil
-        magicDNSName = nil
         message = ""
     }
 }

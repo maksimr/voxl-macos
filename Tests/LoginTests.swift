@@ -15,10 +15,10 @@ struct LoginTests {
         let launch = Notification(name: NSApplication.didFinishLaunchingNotification)
         assert(!Host().shareOnLaunch)
         assert(Host().highQualityRetina)
-        assert(Host.magicDNSNames(for: "127.0.0.1").isEmpty)
-        assert(Host.allowedNames("mac-mini.tailnet.ts.net.") == ["mac-mini", "mac-mini.tailnet.ts.net"])
+        assert(Host.magicDNSName(for: "127.0.0.1") == nil)
+        assert(Host.shortName("mac-mini.tailnet.ts.net.") == "mac-mini")
         for invalid in ["100.64.0.2", ".ts.net", "*.ts.net", "mac-mini,*.ts.net", "mac-mini..ts.net", "mini@host.test", "mini?host.test"] {
-            assert(Host.allowedNames(invalid).isEmpty)
+            assert(Host.shortName(invalid) == nil)
         }
         defaults.set(["address": "127.0.0.1", "control": true], forKey: "loginSharing")
         let host = Host()
@@ -64,10 +64,13 @@ struct LoginTests {
         assert(first != next && (try? password.load()) == "test password")
         try restored.setPassword(nil)
         assert(!restored.hasPassword && (try? view.loadOrCreate()) == next)
-        restored.address = "unavailable"
+        restored.address = "192.0.2.1"
         let automatic = Host()
-        automatic.applicationDidFinishLaunching(launch)
-        assert(automatic.address == "unavailable" && !automatic.running && !automatic.message.isEmpty)
+        automatic.refreshNetworks()
+        assert(automatic.shareOnLaunch && automatic.address == "192.0.2.1")
+        assert(!automatic.networks.contains(automatic.address))
+        assert(automatic.startArguments?.contains("--addr=0.0.0.0") == true)
+        assert(automatic.startArguments?.contains("--allowed-hosts=*") == true)
         restored.highQualityRetina = true
         restored.shareOnLaunch = false
         let manual = Host()
