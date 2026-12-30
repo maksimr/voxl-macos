@@ -8,7 +8,7 @@ Run commands from the repository root with Xcode Command Line Tools installed.
 
 - `make test` compiles and runs each `Tests/*Tests.swift` as a separate executable. Follow the existing `@main` and `assert` pattern. The tests compile only `MenuBarIcon.swift` from `Sources/App/`, so run `make build` to check other app code.
 - For a full build, install dependencies with `brew install rust x264 opus pkgconf esbuild`. Run `make init` after cloning or changing the pinned submodule revision.
-- `make build` builds and signs `Voxl.app`. `make run` also opens it. See `README.md` for signing instructions to keep macOS permissions across rebuilds.
+- `make build` builds and signs `Voxl.app`. `make run` also opens it. See `docs/development.md` for signing instructions to keep macOS permissions across rebuilds.
 
 For helper login changes, run `make build` first, then:
 
