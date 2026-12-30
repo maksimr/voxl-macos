@@ -68,6 +68,10 @@ Download the versioned disk image, for example `Voxl-0.1.0.dmg`, from [GitHub Re
 
 The GitHub build is ad hoc signed and not notarized. If macOS blocks the first launch, go to **System Settings → Privacy & Security** and choose **Open Anyway** only if you trust the build.
 
+To update, click the Voxl menu bar icon and choose **Check for Updates…**. Voxl checks GitHub for a newer stable release only when you ask. **Update and Restart** ends active sessions and replaces the running copy, including locally signed builds. You may need to grant macOS permissions again.
+
+Voxl checks the disk image against the SHA-256 digest GitHub publishes and verifies the app’s bundle identifier, version and code signature. The digest and download both come from GitHub. The ad hoc signature doesn’t identify the publisher. If Voxl can’t replace the app, quit it and install the new disk image manually.
+
 ## Publish a release
 
 Start with a clean `main` that matches `origin/main`. Run one of these commands to create and push an annotated tag:

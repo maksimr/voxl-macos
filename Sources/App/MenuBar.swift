@@ -6,6 +6,7 @@ let sharingSymbol = "rectangle.inset.filled.and.person.filled"
 final class MenuBar: NSObject, ObservableObject {
     @Published var tab: SettingsTab = .general
     @Published var adding = false
+    @Published private(set) var updateStatus: String?
     @Published private(set) var savedNames: [String] = []
     @Published private(set) var viewers: [Viewer] = []
     fileprivate let links = SavedLinks()
@@ -59,6 +60,44 @@ final class MenuBar: NSObject, ObservableObject {
         self.tab = tab
         activate()
         host?.openSettings?()
+    }
+
+    func checkForUpdates() {
+        guard updateStatus == nil else { return }
+        updateStatus = "Checking for Updates…"
+        Task {
+            defer { updateStatus = nil }
+            let alert = NSAlert()
+            do {
+                guard let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                else { throw CocoaError(.fileReadCorruptFile) }
+                let update = try await GitHubUpdate.check(current: current)
+                activate()
+                guard let update else {
+                    alert.messageText = "Voxl is up to date"
+                    alert.informativeText = "You’re running Voxl \(current)."
+                    alert.runModal()
+                    return
+                }
+                alert.messageText = "Voxl \(update.version) is available"
+                alert.informativeText = "Replace Voxl \(current) with the ad hoc signed build from GitHub? Restarting ends all sessions. macOS may ask you to grant permissions again."
+                alert.addButton(withTitle: "Update and Restart")
+                alert.addButton(withTitle: "Cancel")
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                updateStatus = "Updating Voxl…"
+                showConnections()
+                try await update.install(over: Bundle.main.bundleURL)
+                restart()
+            } catch {
+                activate()
+                let failure = NSAlert()
+                failure.messageText = "Couldn’t update Voxl"
+                failure.informativeText = error.localizedDescription
+                failure.addButton(withTitle: "OK")
+                failure.addButton(withTitle: "Open GitHub Releases")
+                if failure.runModal() == .alertSecondButtonReturn { NSWorkspace.shared.open(GitHubUpdate.releases) }
+            }
+        }
     }
 
     func restart() {
@@ -144,7 +183,9 @@ private struct ConnectionsPanel: View {
                     .frame(maxHeight: 320)
                     Divider().padding(.horizontal, 8)
                     menuItem("Settings…") { menu.showSettings(.general) }.keyboardShortcut(",")
-                    menuItem("Restart", action: menu.restart)
+                    menuItem(menu.updateStatus ?? "Check for Updates…", action: menu.checkForUpdates)
+                        .disabled(menu.updateStatus != nil)
+                    menuItem("Restart", action: menu.restart).disabled(menu.updateStatus != nil)
                     menuItem("Quit Voxl") { NSApp.terminate(nil) }.keyboardShortcut("q")
                 }
                 .buttonStyle(.plain).padding(8)
