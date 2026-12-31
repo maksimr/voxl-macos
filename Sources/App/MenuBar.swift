@@ -14,6 +14,17 @@ final class MenuBar: NSObject, ObservableObject {
     private let popover = NSPopover()
     private weak var host: Host?
 
+    override init() {
+        super.init()
+        // A transient popover ignores clicks in other apps while Voxl is inactive.
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            guard let self, popover.isShown else { return }
+            // Leave clicks on the menu bar icon to click(), or it would reopen the popover.
+            if let icon = item.button?.window?.frame, NSMouseInRect(NSEvent.mouseLocation, icon, false) { return }
+            popover.close()
+        }
+    }
+
     func update(host: Host, icon: MenuBarIcon) {
         self.host = host
         guard let button = item.button else { return }
